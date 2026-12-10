@@ -10,31 +10,56 @@ import (
 	"nightwatch/internal/modules/rule"
 )
 
-// RuleParser compiles a single spoken English rule text into a CachedRule AST.
-type RuleParser func(ctx context.Context, text string) (CachedRule, error)
+// LLMTranslator translates an English rule text into a CachedRule AST when Stage A is not confident.
+type LLMTranslator interface {
+	TranslateRule(ctx context.Context, text string) (CachedRule, error)
+}
 
 // Service compiles enabled rules of a RulesetInput concurrently and caches results by exact text.
 type Service struct {
 	cache  *Cache
+	llm    LLMTranslator
 	logger *slog.Logger
-	parse  RuleParser
 }
 
 func NewService(cache *Cache, logger *slog.Logger) *Service {
+	return NewServiceWithLLM(cache, nil, logger)
+}
+
+func NewServiceWithLLM(cache *Cache, llm LLMTranslator, logger *slog.Logger) *Service {
 	if cache == nil {
 		cache = NewCache()
 	}
-	s := &Service{
+	return &Service{
 		cache:  cache,
+		llm:    llm,
 		logger: logger,
 	}
-	s.parse = s.compileOneText
-	return s
 }
 
-func (s *Service) compileOneText(_ context.Context, text string) (CachedRule, error) {
-	// Deterministic Stage A parser is wired in parser.go (Step 5).
-	return CachedRule{}, apperrors.New(apperrors.CodeCompilationFailed, "rule parser not yet wired for: "+text)
+func (s *Service) compileOneText(ctx context.Context, text string) (CachedRule, error) {
+	// Stage A: Deterministic parser (always on).
+	stageA, confident, errA := ParseDeterministic(text)
+	if errA == nil && confident {
+		return stageA, nil
+	}
+
+	// Stage B: Optional LLM fallback when Stage A is not confident and an LLM is configured.
+	if s.llm != nil {
+		llmRes, errB := s.llm.TranslateRule(ctx, text)
+		if errB == nil {
+			return llmRes, nil
+		}
+		if s.logger != nil {
+			s.logger.Warn("Stage B LLM translation failed; falling back to Stage C", "error", errB)
+		}
+	}
+
+	// Stage C: Use Stage A's result if structurally complete; otherwise return 422 COMPILATION_FAILED.
+	if errA == nil {
+		return stageA, nil
+	}
+	return CachedRule{}, apperrors.New(apperrors.CodeCompilationFailed, errA.Error())
 }
 
 // Compile compiles all enabled rules in rs independently and concurrently, using the exact-text cache.
@@ -67,7 +92,7 @@ func (s *Service) Compile(ctx context.Context, rs model.RulesetInput) (*model.Co
 				}
 				return
 			}
-			cr, err := s.parse(ctx, inp.Text)
+			cr, err := s.compileOneText(ctx, inp.Text)
 			if err != nil {
 				errs[idx] = err
 				return
