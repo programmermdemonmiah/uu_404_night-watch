@@ -3,6 +3,7 @@ package config_test
 import (
 	"bytes"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,29 @@ func TestLoadFromLookup(t *testing.T) {
 		}
 	})
 
+	t.Run("postgres and its password in the log", func(t *testing.T) {
+		env := map[string]string{"DB_CONNECTION": "postgres", "DB_HOST": "pgsql", "DB_NAME": "n", "DB_USER": "u", "DB_PASSWORD": "db-secret"}
+		cfg, err := config.LoadFromLookup(mapLookup(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.DBEnabled() || cfg.DBPort != 5432 {
+			t.Fatalf("unexpected database config: enabled %v, port %d", cfg.DBEnabled(), cfg.DBPort)
+		}
+		var buf bytes.Buffer
+		slog.New(slog.NewJSONHandler(&buf, nil)).Info("startup", "config", cfg)
+		if strings.Contains(buf.String(), "db-secret") {
+			t.Fatal("the database password is in the log")
+		}
+		for _, key := range []string{"DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"} {
+			incomplete := maps.Clone(env)
+			delete(incomplete, key)
+			if _, err := config.LoadFromLookup(mapLookup(incomplete)); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("without %s: error %v", key, err)
+			}
+		}
+	})
+
 	badCases := []struct {
 		name string
 		env  map[string]string
@@ -95,6 +119,7 @@ func TestLoadFromLookup(t *testing.T) {
 		{"unimplemented gemini provider rejected", map[string]string{"LLM_PROVIDER": "gemini", "LLM_MODEL": "m", "LLM_API_KEY": "k"}},
 		{"provider missing key", map[string]string{"LLM_PROVIDER": "anthropic", "LLM_MODEL": "m"}},
 		{"provider missing model", map[string]string{"LLM_PROVIDER": "anthropic", "LLM_API_KEY": "k"}},
+		{"unknown database", map[string]string{"DB_CONNECTION": "mysql"}},
 		{"bad base url", map[string]string{"LLM_BASE_URL": "ftp://bad"}},
 	}
 	for _, tc := range badCases {
