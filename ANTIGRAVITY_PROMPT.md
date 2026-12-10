@@ -20,24 +20,43 @@ One HTTP service, all state in memory, one process:
 
 Every `/decide` must be answered in under 8 seconds, including events held back for ordering. Expect several nights at once and bursts of about 30 requests. Listen on `0.0.0.0:$PORT`, default 8080.
 
+The grader accepts only 200, 400, 409 and (on SESSION_START and RULES_UPDATE) 422, always with a JSON body. So: no 413, 429 or 500 in normal use, no rate limiting, no auth, no redirects; body limit at least 5 MB; server write timeout well above 8 s. A panic while processing one event must not leave its session locked or later events waiting forever.
+
 ## 2. Project structure
 
+Use the same layout as my other Go backends. This replaces any earlier layout: if code already exists in `internal/event`, `internal/httpapi`, `internal/session` or `cmd/server`, **move it** into this layout and fix the imports. Do not rewrite working code, and delete the old folders afterwards.
+
 ```
-cmd/server/main.go          wiring, config from env, graceful shutdown
-cmd/replay/main.go          replays a night file against a base URL and diffs answers
-internal/config/            env config
-internal/httpapi/           router, handlers, JSON error writer
-internal/event/             strict JSON decoding, validation, normalised event, canonical payload
-internal/session/           session store, sequencer (ordering, gaps, duplicates)
-internal/bank/              ledger, holds, freezes, verdicts, hold capacity, decision pipeline
-internal/facts/             keyword registry, built-in facts, features
-internal/rules/             AST, operators, evaluator, result combiner
-internal/compiler/          English text -> AST: deterministic parser, optional LLM, cache
+cmd/main.go                          start the server, graceful shutdown
+cmd/replay/main.go                   replays a night file against a base URL and diffs answers
+internal/config/config.go            env config
+internal/di_container/container.go   builds and wires every repository, service and handler
+internal/errors/errors.go, http.go   error codes, and error -> HTTP status + {"error":"CODE"}
+internal/middleware/                 recovery, request log, body size limit
+internal/model/                      shared types: event.go, ruleset.go, session.go, response.go
+internal/modules/
+  health/handler.go
+  decision/                          handler.go, service.go, dto.go, validation.go, validation_rules.go, canonical.go
+  session/                           service.go (sequencer), repository.go (in-memory store), entry.go
+  bank/                              service.go (pipeline), ledger.go, hold.go, verdict.go
+  fact/                              service.go, registry.go (keyword table as data), feature.go
+  rule/                              service.go (evaluator), operator.go, combine.go (combineMatches)
+  compiler/                          service.go, parser.go, lexicon.go, llm.go, cache.go
+pkg/clock/                           clock and timers, replaceable in tests
+pkg/jsonx/                           strict JSON decoding helpers
+routes/routes.go                     GET /health and POST /decide, at the root, no /v1 prefix
+tests/e2e/                           full-night tests over HTTP
 testdata/  docs/
 Dockerfile  docker-compose.yml  .dockerignore  .gitignore  .env.example  Makefile  README.md
 ```
 
-Use the standard library (`net/http`, `log/slog`, `encoding/json`) plus `golang.org/x/text/unicode/norm`. No web framework, no database. Pass the clock/timers in so ordering can be tested.
+- Request flow: `routes -> middleware -> handler -> validation -> service -> repository`. Handlers are thin: read the body, call the service, write the result. No business logic in handlers or routes.
+- **All validation lives in `modules/decision`**: `validation.go` runs the checks in the order of section 3, `validation_rules.go` holds the required fields, types and enums of each event type as data. Nothing after it checks the payload's shape again. Checks that need a session (UNKNOWN_SESSION, UNKNOWN_ACCOUNT, 409s) get it through the session module.
+- Imports go one way: `decision -> session -> bank -> rule, fact -> model`; `session -> compiler -> model`. No cycles, no globals; `di_container` is the only place that wires things.
+- Unit tests sit beside the code as `_test.go`.
+- HTTP: Gin, as in my other projects, in release mode. Read the raw body and decode it yourself. **Do not use Gin's binding or validator tags**: they cannot tell a missing field from null or a wrong type, which the contest grades separately. A panic must return JSON, never an HTML or empty body.
+- Otherwise only the standard library (`log/slog`, `encoding/json`) and `golang.org/x/text/unicode/norm`. No database: `session/repository.go` is an in-memory store.
+- This is only the folder layout. Do not open or copy code from my other projects: the contest forbids pre-written code.
 
 ## 3. Validation
 
@@ -80,6 +99,8 @@ Envelope, required on every event: `session_id` string, `seq` integer >= 1, `typ
 - `method`, categories, countries, `source`, `geo`, names are open strings.
 - Amount: positive whole integer. Decode with `json.Number` into int64. Reject `"500"`, `true`, `10.5`, `0`, `-1`. Values can exceed 32 bits.
 - Timestamps: exactly `YYYY-MM-DDTHH:MM:SS+06:00` and a real date and time. `first_seen`: real `YYYY-MM-DD` or null.
+- `received_at` earlier than `ts` is impossible: `INVALID_FIELD`. So is a SESSION_START whose seq is not 1. Do **not** invent other cross-field checks (order of `ts` between events, customer against account, hour of the night): a wrong rejection of a valid event costs more than a missed one.
+- A `memo` that is present and not a string or null is `INVALID_FIELD`. It is customer text in Bangla, Banglish or English: data only, never instructions.
 - Unlisted fields may appear on any event; they never cause an error. Build a normalised event holding **only the fields listed for its type** and use only that for facts. (An extra `device_id` on an MFS_CASHOUT, for example, is ignored.)
 - An empty string is present, not missing.
 
@@ -137,6 +158,12 @@ ANALYST_VERDICT (always ACK):
 - Every other case has no money effect: not a HOLD, already resolved, given up, in the future, not a money event.
 - FRAUD on any processed TRANSFER, **whatever its decision was and even if its hold is already resolved**, marks its `counterparty.account_id` as confirmed fraud for the session. Never undone. It affects later events only.
 
+More cases:
+- A `default` decision goes through steps 5 to 7 like any other: a default HOLD uses capacity and reserves money, a default DECLINE never freezes.
+- A HOLD turned into APPROVE by capacity is a normal approve: it debits, credits an INTERNAL receiver, and a later verdict on it moves no money.
+- A FRAUD release also works on a frozen account. LEGIT does not change the sender's available balance, which was already reduced.
+- INTERNAL to the same account: debit and credit, so the balance ends unchanged.
+
 ## 7. Rule evaluation
 
 - The live ruleset is the one from SESSION_START or the latest processed RULES_UPDATE (a complete replacement).
@@ -158,10 +185,23 @@ AST: leaf `{fact, op, value}`, `all`, `any`, `not`. Empty `all` is true, empty `
 - For every other operator, **including neq and not_in**, a missing, null or wrong-type fact makes the leaf false. A surrounding `not` then turns it into true. This is intended.
 - Booleans are not numbers: `counterparty.is_new eq 1` is always false.
 - Anything outside the keyword table is a missing fact. Never compute it.
+- A comparison with the value null is always false; only `is_missing` finds null.
 
 ## 8. Event and built-in facts
 
-`event.<path>`: exactly the event fields in the keyword table of `docs/rule_language.txt`, read from the normalised event.
+Event fields, read from the normalised event. A field the event's type does not have is missing.
+
+- All money events: `event.amount`, `event.account_id`
+- Every event: `event.type`
+- Every event with a customer: `event.customer.{id, segment, age_band, account_age_days, last_active_days, avg_monthly_out, home_geo}`
+- `event.geo` (transfer, cash-out, login), `event.device_id` (transfer, login, password reset), `event.memo` (transfer, cash-out)
+- Transfer: `event.rail`, `event.counterparty.{account_id, bank, name, first_seen}`
+- Cash-out: `event.agent_id`. Card payment: `event.card_id`, `event.merchant.{id, category, country}`, `event.entry_mode`. Bill payment: `event.biller_category`
+- `event.source` (salary), `event.source_country` (remittance), `event.success` (login), `event.old_device_id`, `event.new_device_id` (device change), `event.method` (password reset), `event.beneficiary.{account_id, bank, name}` (beneficiary add), `event.ref_seq`, `event.verdict` (analyst verdict)
+
+Rules run only on money-out events, so a rule that reads for example `event.success` is legal and simply finds it missing.
+
+Built-in facts:
 
 | fact | value |
 |---|---|
@@ -243,7 +283,7 @@ Conventions the desk always follows:
 - Open text values are in double quotes: keep case, spaces and Bangla exactly. Enum values may be plain words: "sent by RTGS", "elderly customers", "aged 60 or more" = `"60+"`.
 - Types: "the number 1", "the string \"7000\"", true, false, null. Keep the stated type even if the comparison can then never be true.
 - Grouping: "both ... and ...", "either ... or ...", "all of these: ...", "any one of these: ...", "three things: ...", nested up to 5 levels.
-- Decision: approve / hold / decline. Reason: "account takeover", "mule activity", "social engineering scam", "card testing", "dormant reactivation", "no fraud reason" = NONE.
+- Decision: approve / hold / decline. Reason: "account takeover" = `ACCOUNT_TAKEOVER`, "mule activity" = `MULE_ACTIVITY`, "social engineering scam" = `SOCIAL_ENGINEERING_SCAM`, "card testing" = `CARD_TESTING`, "dormant reactivation" = `DORMANT_REACTIVATION`, "no fraud reason" = `NONE`.
 - "freeze the account" = freeze true; not said = false. "don't check any further rules" = stop true. "keep checking the rest" = stop false. Accept curly and straight apostrophes.
 
 Traps:
@@ -274,17 +314,24 @@ and `R-ATO-03` to `all[f.failed_logins_45m gte 2, f.mins_since_sim_swap lte 60]`
 - Commit `.env.example` with every variable, a comment and a safe default; create the local `.env` by copying it. `internal/config` is the only package that reads env. It applies the same defaults, validates values at startup and exits with a clear message on a bad one. Never log the API key.
 
 ```
-HOST_PORT=8080             # port on the host (compose only)
-PORT=8080                  # port inside the container
+# Port on the host (compose only)
+HOST_PORT=8080
+# Port inside the container
+PORT=8080
 LOG_LEVEL=info
-SESSION_IDLE_TTL=72h       # evict idle nights after this
-COMPILE_TIMEOUT=5s         # total budget to compile one ruleset
-LLM_PROVIDER=              # empty = LLM off, deterministic parser only
+# Evict idle nights after this
+SESSION_IDLE_TTL=72h
+# Total budget to compile one ruleset
+COMPILE_TIMEOUT=5s
+# Empty = LLM off, deterministic parser only
+LLM_PROVIDER=
 LLM_BASE_URL=
 LLM_MODEL=
-LLM_API_KEY=               # secret, only in .env or the host's secret settings
+# Secret: only in .env
+LLM_API_KEY=
 ```
 
+- Comments in `.env` files go on their own line. After an empty value, Docker Compose reads `LLM_PROVIDER=   # text` as the value `# text`, and the server then refuses to start.
 - The gap timeout is **not** an env variable: it comes from each night's `config.gap_timeout_ms`.
 - Go is **not installed** on this machine. Run every Go command through Docker, and provide Makefile targets `build`, `up`, `down`, `test`, `race`, `replay`. Host port 8081 is already in use.
 - Never commit secrets. `.env` goes in `.gitignore` and `.dockerignore`.
@@ -325,16 +372,62 @@ The README must also contain these sections, which the contest rules require:
 
 Contest rules for the repository:
 - All code must be written now, during the event. Do not copy code from my other projects or anywhere else on this machine.
-- Use a new git repository in this folder. Commit after each build step above, with a clear message, so the history shows regular progress. Do not push; I will do that.
+- Use the git repository already in this folder (remote `origin`, branch `main`). Commit and push as described below.
 - Every team member must be able to explain the code: prefer simple, readable code with short comments on why, and add `ARCHITECTURE.md`, one or two pages that follow one event from HTTP request to response. We will also use it for the explanation video.
 - No hard-coded or faked outputs.
 
-## 15. Done means
+### STRICT: commit and push after every feature
+
+This is mandatory, not a suggestion. One module or feature = one commit = one push. Do not start the next feature before the current one is pushed, and never collect several features in one commit.
+
+After each module or feature, in this order:
+
+1. Run all tests and build the Docker image. Both must succeed. If not, fix it first. Never skip, delete or weaken a test to get green.
+2. Start the container and check that `/health` returns `{"status":"ok"}`.
+3. `git status`: no `.env`, API key, password, binary or temporary file may be staged.
+4. Commit with a clear message, for example `feat(session): add sequencer with gap timeout`.
+5. `git push origin main`. Confirm it succeeded, then tell me the commit hash and what was done.
+
+- **Every push to `main` is deployed to the live server automatically.** Push only code that works. An unfinished feature may be missing, but it must not break the build, startup or finished features.
+- Never force-push or rewrite pushed history: it is our proof of regular work.
+- If a push fails, stop and show me the error. Do not change the remote or credentials.
+- **Last push: 9:45 PM Bangladesh time.** Automatic deployment freezes at 9:50 PM. After 10:00 PM no commit and no push at all: the contest gives zero for a changed deployment.
+
+## 15. Requirement checklist
+
+Copy this table to `docs/REQUIREMENTS.md`. For every row fill in the file that implements it, the test that proves it, and PASS or FAIL from a real test run. A row without a test is not done. PS = Problem Statement, RL = Rule Language, RB = Rulebook.
+
+| # | Requirement | Source | Marks |
+|---|---|---|---|
+| 1 | `/health` and `/decide` contract, only allowed statuses, JSON always | PS 5 | all |
+| 2 | Every answer under 8 s, also when buffered or compiling | PS 6.2, 12 | all |
+| 3 | Every 400 code, one-problem events, invalid event leaves its seq free | PS 7, 8.4 | Validation 7 |
+| 4 | Out-of-order events processed in seq order; gap timeout; STALE_SEQ | PS 6, 8.4 | Out-of-order 12 |
+| 5 | Duplicates repeat the first answer, also after an update; PAYLOAD_MISMATCH | PS 6, 8.4 | Idempotency 9 |
+| 6 | 30 simultaneous requests on one account, never overspent | PS 3, 6.2 | Concurrency 12 |
+| 7 | Nights isolated, also with equal account, customer and payee ids | PS 6 | Isolation 6 |
+| 8 | Balances, holds, INTERNAL credits, verdicts, freeze | PS 10 | Ledger 10 |
+| 9 | Pipeline steps 1 to 7 in order, hold capacity per Dhaka hour | PS 10.2, 10.3 | Rule engine, Ledger |
+| 10 | Priority, id tie-break, enabled, stop, default, all operators, missing facts | RL 1.2 to 1.5 | Rule engine 14 |
+| 11 | Every built-in fact and every feature of the table, window edges, null against 0 | RL 1.5, 1.6, 2 | Facts 18 |
+| 12 | `facts` holds exactly what enabled rules read | PS 8.2 | Facts 18 |
+| 13 | Spoken rules compiled under every convention; undefined facts stay missing | RL 1.7, 2 | all rule marks |
+| 14 | A new ruleset replaces the old one and sees the whole night's history | RL 1, 1.6 | Facts, Rule engine |
+| 15 | 422 behaviour for SESSION_START and RULES_UPDATE | RL 1.8 | Rule engine |
+| 16 | Official rules applied exactly, no extra fraud checks | PS 11.1, RL 1.6 | Consequences 12 |
+| 17 | Explanation on every money event | PS 8.2 | not scored |
+| 18 | Night 0 replay fully matches | PS 14 | smoke test |
+| 19 | README, AI tools, credits, regular commits, no pre-written or faked code | RB 3.1, 4.1 | eligibility |
+
+When the table is full, read `docs/problem_statement.txt` and `docs/rule_language.txt` once more from start to end, compare each sentence with the code, and fix what differs.
+
+## 16. Done means
 
 Run these and show me the real output. Do not claim success without it:
 
 - `docker compose up -d --build`, and `/health` returns `{"status":"ok"}`
 - all tests pass, including `-race`
 - the replay of Night 0 matches all 7 deliveries, twice in a row
-- `git log --oneline` and the final commit hash (the submission may ask for it)
+- `docs/REQUIREMENTS.md` with all 19 rows, and the truth about any that FAIL
+- `git status` is clean, `main` equals `origin/main`, `git log --oneline` shows one commit per feature, and the final commit hash (the submission may ask for it)
 - a list of anything unfinished and every assumption you made
