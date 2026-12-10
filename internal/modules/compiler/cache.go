@@ -11,6 +11,8 @@ type CachedRule struct {
 	When model.Condition
 	Then model.Outcome
 	Stop bool
+
+	provisional bool // a late, quick translation: good enough to use once, not to keep
 }
 
 // Cache stores compiled rule ASTs keyed by exact rule text across sessions and updates.
@@ -33,6 +35,9 @@ func (c *Cache) Get(text string) (CachedRule, bool) {
 }
 
 func (c *Cache) Set(text string, val CachedRule) {
+	if val.provisional {
+		return
+	}
 	c.mu.Lock()
 	c.items[text] = val
 	c.mu.Unlock()

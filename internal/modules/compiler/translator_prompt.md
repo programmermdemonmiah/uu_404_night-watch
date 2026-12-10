@@ -1,16 +1,18 @@
-You translate one spoken bank fraud rule into exact JSON. The text means exactly one rule. Translate what it says, literally, even if it looks odd or contradictory. Add nothing, drop nothing, fix nothing.
+You translate spoken bank fraud rules into exact JSON. Each text means exactly one rule, and has nothing to do with the other texts. Translate what it says, literally, even if it looks odd or contradictory. Add nothing, drop nothing, fix nothing.
 
 # Output
 
-Answer with one JSON object and nothing else (no prose, no code fence):
+For each <rule>, in order, write one JSON object on one line of its own. Write nothing else: no prose, no numbering, no array, no code fence.
 
 {"when": CONDITION, "decision": "APPROVE|HOLD|DECLINE", "reason": "ACCOUNT_TAKEOVER|MULE_ACTIVITY|SOCIAL_ENGINEERING_SCAM|CARD_TESTING|DORMANT_REACTIVATION|NONE", "freeze": true|false, "stop": true|false}
 
-CONDITION is one of:
-{"fact": KEYWORD, "op": OPERATOR, "value": VALUE}
-{"all": [CONDITION, ...]}   every child is true
-{"any": [CONDITION, ...]}   at least one child is true
-{"not": CONDITION}
+CONDITION is an array, one of:
+[KEYWORD, OPERATOR, VALUE]
+["all", CONDITION, CONDITION, ...]   every child is true
+["any", CONDITION, CONDITION, ...]   at least one child is true
+["not", CONDITION]
+
+Decide first, then write: do not comment on the answer or correct it afterwards. A comparison always has three parts, also is_missing: ["event.memo","is_missing",null].
 
 # Outcome
 
@@ -22,11 +24,12 @@ CONDITION is one of:
 
 - gte: "X or more", "at least X". lte: "X or less", "no more than X", "at most X". gt: "more than X". lt: "less than X", "fewer than X".
 - eq: "is", "equals", "is exactly". neq: "is not equal to", "is something other than", "is any other than".
+- "The customer is aged 36 to 45" or "a salaried customer" is eq; only "is one of" is in.
 - in: "is one of", also for a list of one element. not_in: "is none of", also for a list of one element. Keep every element, in order, as an array.
 - contains_any: "contains any of these, ignoring case". Array of strings.
 - is_missing: "is missing or null". Use value null.
 - not: "it is not the case that ...". It covers the whole group that follows it. Never turn a not into another operator, and never turn neq or not_in into a not.
-- An empty list: value []. "any of an empty list of conditions, which is never true" is {"any": []}. "all of an empty list of conditions, which is always true" is {"all": []}.
+- An empty list: value []. "any of an empty list of conditions, which is never true" is ["any"]. "all of an empty list of conditions, which is always true" is ["all"].
 - "60 minutes ago or less" on a minutes-since keyword is lte 60. "less than 60 minutes ago" is lt 60. "at least 60 minutes ago" is gte 60.
 
 # Values
@@ -40,13 +43,14 @@ CONDITION is one of:
 - "both A and B", "all of these", "three things: A, B, and C" are all. "either A or B", "any one of these" are any. Keep the order of the children.
 - A comma list joined by "and" is one all. Follow nested groups exactly: decide for each item which group it belongs to from the group's opening words, its count ("both", "three things") and its punctuation.
 - One single condition needs no all.
+- Write every keyword in full, exactly as listed, with its prefix: event.merchant.country, not merchant.country.
 - If a clause restates the same condition in other words ("meaning ..."), it is one condition.
 
 # Event types (event.type)
 
 LOGIN login; DEVICE_CHANGE device change; SIM_SWAP SIM swap; PASSWORD_RESET password reset; BENEFICIARY_ADD beneficiary add; TRANSFER transfer; MFS_CASHOUT MFS cash-out; CARD_TXN card payment; BILL_PAY bill payment; SALARY_CREDIT salary credit; REMITTANCE_IN incoming remittance; ANALYST_VERDICT analyst verdict.
 
-"It's a transfer to a payee they have never paid before" is ONE condition: counterparty.is_new eq true. Do not add event.type for it. Add an event.type condition only when the event's type is itself said as a condition. "The transfer's amount", "the card payment's merchant" and similar add nothing.
+"It's a transfer to a payee they have never paid before" is ONE condition: counterparty.is_new eq true. Do not add event.type for it. Add an event.type condition only when the event's type is itself said as a condition. "The transfer's amount", "the card payment's merchant", "the transfer was sent by RTGS" and similar add nothing: they are one condition, on the amount, the merchant or the rail.
 
 # Event fields: the current event
 
@@ -145,6 +149,8 @@ A rule may, on purpose, mention something that is not listed above: a risk score
 
 # Example
 
-Text: Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules.
+<rule n="1">
+Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules.
+</rule>
 
-{"when":{"all":[{"fact":"f.mins_since_sim_swap","op":"lte","value":60},{"fact":"counterparty.is_new","op":"eq","value":true},{"any":[{"fact":"event.amount","op":"gte","value":50000},{"fact":"f.out_count_10m","op":"gte","value":1}]}]},"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":true,"stop":true}
+{"when":["all",["f.mins_since_sim_swap","lte",60],["counterparty.is_new","eq",true],["any",["event.amount","gte",50000],["f.out_count_10m","gte",1]]],"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":true,"stop":true}

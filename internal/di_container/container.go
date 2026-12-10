@@ -22,7 +22,7 @@ import (
 )
 
 // claudeHedgeAfter is above the usual answer time of one rule, so a second request is rare.
-const claudeHedgeAfter = 2500 * time.Millisecond
+const claudeHedgeAfter = 2200 * time.Millisecond
 
 // Container builds and wires every repository, service, handler, and Gin router in one place.
 type Container struct {

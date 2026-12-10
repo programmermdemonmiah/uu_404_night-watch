@@ -3,16 +3,18 @@ package compiler
 import (
 	"context"
 	"log/slog"
-	"sync"
+	"slices"
+	"time"
 
 	apperrors "nightwatch/internal/errors"
 	"nightwatch/internal/model"
 	"nightwatch/internal/modules/rule"
 )
 
-// LLMTranslator translates an English rule text into a CachedRule AST.
+// LLMTranslator translates rule texts. The result holds the rules that were translated, by text;
+// the error says why any others are missing.
 type LLMTranslator interface {
-	TranslateRule(ctx context.Context, text string) (CachedRule, error)
+	TranslateRules(ctx context.Context, texts []string) (map[string]CachedRule, error)
 }
 
 // Service compiles enabled rules of a RulesetInput concurrently and caches results by exact text.
@@ -37,81 +39,55 @@ func NewServiceWithLLM(cache *Cache, llm LLMTranslator, logger *slog.Logger) *Se
 	}
 }
 
-// compileOneText translates one rule. Claude leads when it is configured, because the desk's wording
-// is free; the deterministic parser answers when there is no Claude, or when Claude fails or is late.
-func (s *Service) compileOneText(ctx context.Context, text string) (cr CachedRule, cacheable bool, err error) {
-	if s.llm != nil {
-		llmRes, llmErr := s.llm.TranslateRule(ctx, text)
-		if llmErr == nil {
-			return llmRes, true, nil
+// Compile translates every enabled rule of rs. Claude leads when it is configured, because the desk's
+// wording is free. The deterministic parser answers when there is no Claude, and for the rules on
+// which Claude failed or was late.
+func (s *Service) Compile(ctx context.Context, rs model.RulesetInput) (*model.CompiledRuleset, error) {
+	translated := make(map[string]CachedRule)
+	var open []string
+	for _, r := range rs.Rules {
+		if !r.Enabled || slices.Contains(open, r.Text) {
+			continue
+		}
+		if cached, ok := s.cache.Get(r.Text); ok {
+			translated[r.Text] = cached
+		} else {
+			open = append(open, r.Text)
+		}
+	}
+
+	if s.llm != nil && len(open) > 0 {
+		begin := time.Now()
+		answers, err := s.llm.TranslateRules(ctx, open)
+		for text, cr := range answers {
+			translated[text] = cr
+			s.cache.Set(text, cr)
 		}
 		if s.logger != nil {
-			s.logger.Warn("claude translation failed, using the deterministic parser", "error", llmErr)
-		}
-	}
-
-	parsed, _, parseErr := ParseDeterministic(text)
-	if parseErr != nil {
-		return CachedRule{}, false, apperrors.New(apperrors.CodeCompilationFailed, parseErr.Error())
-	}
-	// A backup answer is not cached while Claude is configured, so the next night asks Claude again.
-	return parsed, s.llm == nil, nil
-}
-
-// Compile compiles all enabled rules in rs independently and concurrently, using the exact-text cache.
-func (s *Service) Compile(ctx context.Context, rs model.RulesetInput) (*model.CompiledRuleset, error) {
-	var enabled []model.RuleInput
-	for _, r := range rs.Rules {
-		if r.Enabled {
-			enabled = append(enabled, r)
-		}
-	}
-	if len(enabled) == 0 {
-		return rule.BuildCompiledRuleset(rs.Version, rs.Default, nil), nil
-	}
-
-	compiled := make([]model.CompiledRule, len(enabled))
-	errs := make([]error, len(enabled))
-
-	var wg sync.WaitGroup
-	for i, ri := range enabled {
-		wg.Add(1)
-		go func(idx int, inp model.RuleInput) {
-			defer wg.Done()
-			if cached, ok := s.cache.Get(inp.Text); ok {
-				compiled[idx] = model.CompiledRule{
-					ID:       inp.ID,
-					Priority: inp.Priority,
-					When:     cached.When,
-					Then:     cached.Then,
-					Stop:     cached.Stop,
-				}
-				return
-			}
-			cr, cacheable, err := s.compileOneText(ctx, inp.Text)
+			s.logger.Info("claude translated rules", "version", rs.Version, "asked", len(open), "translated", len(answers), "ms", time.Since(begin).Milliseconds())
 			if err != nil {
-				errs[idx] = err
-				return
+				s.logger.Warn("claude failed on some rules, using the deterministic parser for them", "error", err)
 			}
-			if cacheable {
-				s.cache.Set(inp.Text, cr)
-			}
-			compiled[idx] = model.CompiledRule{
-				ID:       inp.ID,
-				Priority: inp.Priority,
-				When:     cr.When,
-				Then:     cr.Then,
-				Stop:     cr.Stop,
-			}
-		}(i, ri)
-	}
-	wg.Wait()
-
-	for _, err := range errs {
-		if err != nil {
-			return nil, apperrors.New(apperrors.CodeCompilationFailed, err.Error())
 		}
 	}
 
+	compiled := make([]model.CompiledRule, 0, len(rs.Rules))
+	for _, r := range rs.Rules {
+		if !r.Enabled {
+			continue
+		}
+		cr, ok := translated[r.Text]
+		if !ok {
+			var err error
+			if cr, _, err = ParseDeterministic(r.Text); err != nil {
+				return nil, apperrors.New(apperrors.CodeCompilationFailed, err.Error())
+			}
+			// Not cached while Claude is configured, so that the next night asks Claude again.
+			if s.llm == nil {
+				s.cache.Set(r.Text, cr)
+			}
+		}
+		compiled = append(compiled, model.CompiledRule{ID: r.ID, Priority: r.Priority, When: cr.When, Then: cr.Then, Stop: cr.Stop})
+	}
 	return rule.BuildCompiledRuleset(rs.Version, rs.Default, compiled), nil
 }
