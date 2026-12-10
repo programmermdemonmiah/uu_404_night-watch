@@ -10,7 +10,7 @@ import (
 	"nightwatch/internal/modules/rule"
 )
 
-// LLMTranslator translates an English rule text into a CachedRule AST when Stage A is not confident.
+// LLMTranslator translates an English rule text into a CachedRule AST.
 type LLMTranslator interface {
 	TranslateRule(ctx context.Context, text string) (CachedRule, error)
 }
@@ -37,29 +37,25 @@ func NewServiceWithLLM(cache *Cache, llm LLMTranslator, logger *slog.Logger) *Se
 	}
 }
 
-func (s *Service) compileOneText(ctx context.Context, text string) (CachedRule, error) {
-	// Stage A: Deterministic parser (always on).
-	stageA, confident, errA := ParseDeterministic(text)
-	if errA == nil && confident {
-		return stageA, nil
-	}
-
-	// Stage B: Optional LLM fallback when Stage A is not confident and an LLM is configured.
+// compileOneText translates one rule. Claude leads when it is configured, because the desk's wording
+// is free; the deterministic parser answers when there is no Claude, or when Claude fails or is late.
+func (s *Service) compileOneText(ctx context.Context, text string) (cr CachedRule, cacheable bool, err error) {
 	if s.llm != nil {
-		llmRes, errB := s.llm.TranslateRule(ctx, text)
-		if errB == nil {
-			return llmRes, nil
+		llmRes, llmErr := s.llm.TranslateRule(ctx, text)
+		if llmErr == nil {
+			return llmRes, true, nil
 		}
 		if s.logger != nil {
-			s.logger.Warn("Stage B LLM translation failed; falling back to Stage C", "error", errB)
+			s.logger.Warn("claude translation failed, using the deterministic parser", "error", llmErr)
 		}
 	}
 
-	// Stage C: Use Stage A's result if structurally complete; otherwise return 422 COMPILATION_FAILED.
-	if errA == nil {
-		return stageA, nil
+	parsed, _, parseErr := ParseDeterministic(text)
+	if parseErr != nil {
+		return CachedRule{}, false, apperrors.New(apperrors.CodeCompilationFailed, parseErr.Error())
 	}
-	return CachedRule{}, apperrors.New(apperrors.CodeCompilationFailed, errA.Error())
+	// A backup answer is not cached while Claude is configured, so the next night asks Claude again.
+	return parsed, s.llm == nil, nil
 }
 
 // Compile compiles all enabled rules in rs independently and concurrently, using the exact-text cache.
@@ -92,12 +88,14 @@ func (s *Service) Compile(ctx context.Context, rs model.RulesetInput) (*model.Co
 				}
 				return
 			}
-			cr, err := s.compileOneText(ctx, inp.Text)
+			cr, cacheable, err := s.compileOneText(ctx, inp.Text)
 			if err != nil {
 				errs[idx] = err
 				return
 			}
-			s.cache.Set(inp.Text, cr)
+			if cacheable {
+				s.cache.Set(inp.Text, cr)
+			}
 			compiled[idx] = model.CompiledRule{
 				ID:       inp.ID,
 				Priority: inp.Priority,

@@ -29,7 +29,7 @@ func TestLoadFromLookup(t *testing.T) {
 		if cfg.Port != 8080 || cfg.LogLevel != slog.LevelInfo {
 			t.Fatalf("unexpected port/level: %d %v", cfg.Port, cfg.LogLevel)
 		}
-		if cfg.SessionIdleTTL != 72*time.Hour || cfg.CompileTimeout != 5*time.Second {
+		if cfg.SessionIdleTTL != 72*time.Hour || cfg.CompileTimeout != 6*time.Second {
 			t.Fatalf("unexpected durations: %v %v", cfg.SessionIdleTTL, cfg.CompileTimeout)
 		}
 		if cfg.LLMEnabled() {

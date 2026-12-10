@@ -67,7 +67,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		Port:           8080,
 		LogLevel:       slog.LevelInfo,
 		SessionIdleTTL: 72 * time.Hour,
-		CompileTimeout: 5 * time.Second,
+		CompileTimeout: 6 * time.Second,
 	}
 
 	if v := get("APP_NAME"); v != "" {

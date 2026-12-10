@@ -2,6 +2,7 @@ package dicontainer
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,6 +17,9 @@ import (
 	"nightwatch/pkg/clock"
 	"nightwatch/routes"
 )
+
+// claudeHedgeAfter is above the usual answer time of one rule, so a second request is rare.
+const claudeHedgeAfter = 2500 * time.Millisecond
 
 // Container builds and wires every repository, service, handler, and Gin router in one place.
 type Container struct {
@@ -49,7 +53,16 @@ func New(cfg config.Config, logger *slog.Logger, clk clock.Clock) *Container {
 	bankSvc := bank.NewService(factSvc, ruleSvc)
 
 	compCache := compiler.NewCache()
-	compSvc := compiler.NewService(compCache, logger)
+	var translator compiler.LLMTranslator
+	if cfg.LLMEnabled() {
+		translator = compiler.NewClaudeTranslator(compiler.ClaudeConfig{
+			BaseURL:    cfg.LLMBaseURL,
+			Model:      cfg.LLMModel,
+			APIKey:     cfg.LLMAPIKey,
+			HedgeAfter: claudeHedgeAfter,
+		})
+	}
+	compSvc := compiler.NewServiceWithLLM(compCache, translator, logger)
 
 	sessRepo := session.NewRepository()
 	sessSvc := session.NewService(
