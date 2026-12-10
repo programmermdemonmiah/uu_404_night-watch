@@ -13,6 +13,9 @@ import (
 // Config holds all runtime settings loaded from environment variables.
 // internal/config is the sole package that reads process environment variables.
 type Config struct {
+	AppName        string
+	AppEnv         string
+	AppDebug       bool
 	Port           int
 	LogLevel       slog.Level
 	SessionIdleTTL time.Duration
@@ -28,6 +31,9 @@ type Config struct {
 func (c Config) LogValue() slog.Value {
 	hasKey := c.LLMAPIKey != ""
 	return slog.GroupValue(
+		slog.String("app_name", c.AppName),
+		slog.String("app_env", c.AppEnv),
+		slog.Bool("app_debug", c.AppDebug),
 		slog.Int("port", c.Port),
 		slog.String("log_level", c.LogLevel.String()),
 		slog.Duration("session_idle_ttl", c.SessionIdleTTL),
@@ -55,16 +61,45 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
+		AppName:        "night-watch",
+		AppEnv:         "production",
+		AppDebug:       false,
 		Port:           8080,
 		LogLevel:       slog.LevelInfo,
 		SessionIdleTTL: 72 * time.Hour,
 		CompileTimeout: 5 * time.Second,
 	}
 
-	if v := get("PORT"); v != "" {
-		p, err := strconv.Atoi(v)
+	if v := get("APP_NAME"); v != "" {
+		cfg.AppName = v
+	}
+
+	if v := get("APP_ENV"); v != "" {
+		low := strings.ToLower(v)
+		switch low {
+		case "local", "production", "development", "test":
+			cfg.AppEnv = low
+		default:
+			return Config{}, fmt.Errorf("invalid APP_ENV %q: must be local or production", v)
+		}
+	}
+
+	if v := get("APP_DEBUG"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid APP_DEBUG %q: must be true or false", v)
+		}
+		cfg.AppDebug = b
+	}
+
+	portRaw := get("PORT")
+	if portRaw == "" {
+		portRaw = get("APP_INTERNAL_PORT")
+	}
+	if portRaw != "" {
+		p, err := strconv.Atoi(portRaw)
 		if err != nil || p < 1 || p > 65535 {
-			return Config{}, fmt.Errorf("invalid PORT %q: must be an integer between 1 and 65535", v)
+			return Config{}, fmt.Errorf("invalid PORT %q: must be an integer between 1 and 65535", portRaw)
 		}
 		cfg.Port = p
 	}
@@ -75,6 +110,9 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, err
 		}
 		cfg.LogLevel = lvl
+	}
+	if cfg.AppDebug {
+		cfg.LogLevel = slog.LevelDebug
 	}
 
 	if v := get("SESSION_IDLE_TTL"); v != "" {

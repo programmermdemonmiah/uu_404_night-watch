@@ -12,23 +12,9 @@ import (
 	"time"
 
 	"nightwatch/internal/config"
-	"nightwatch/internal/event"
-	"nightwatch/internal/httpapi"
+	dicontainer "nightwatch/internal/di_container"
+	"nightwatch/pkg/clock"
 )
-
-// bootstrapDecider validates payloads during Step 1 before the session manager is wired in Step 2.
-type bootstrapDecider struct{}
-
-func (bootstrapDecider) Decide(raw []byte) (int, []byte) {
-	ev, verr := event.ParseAndValidate(raw)
-	if verr != nil {
-		return verr.Status, httpapi.MarshalError(verr.Code)
-	}
-	if ev.Type != event.TypeSessionStart {
-		return http.StatusBadRequest, httpapi.MarshalError(event.ErrUnknownSession)
-	}
-	return http.StatusOK, []byte(`{"decision":"ACK","reason_codes":["NONE"],"matched_rules":[],"actions":[]}`)
-}
 
 func main() {
 	cfg, err := config.Load()
@@ -42,20 +28,22 @@ func main() {
 	}))
 	slog.SetDefault(logger)
 
-	handler := httpapi.NewHandler(bootstrapDecider{}, logger)
+	container := dicontainer.New(cfg, logger, clock.NewRealClock())
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	container.SessionService.StartEvictor(ctx, 15*time.Minute)
 
 	addr := fmt.Sprintf("0.0.0.0:%d", cfg.Port)
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           handler,
+		Handler:           container.Router,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second, // Well above the 8s /decide SLA per Section 1
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	errCh := make(chan error, 1)
 	go func() {

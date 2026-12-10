@@ -47,7 +47,7 @@ pkg/jsonx/                           strict JSON decoding helpers
 routes/routes.go                     GET /health and POST /decide, at the root, no /v1 prefix
 tests/e2e/                           full-night tests over HTTP
 testdata/  docs/
-Dockerfile  docker-compose.yml  .dockerignore  .gitignore  .env.example  Makefile  README.md
+compose.yml  Dockerfile.dev  Dockerfile.prod  .air.toml  .dockerignore  .gitignore  .env.example  Makefile  README.md
 ```
 
 - Request flow: `routes -> middleware -> handler -> validation -> service -> repository`. Handlers are thin: read the body, call the service, write the result. No business logic in handlers or routes.
@@ -308,22 +308,79 @@ and `R-ATO-03` to `all[f.failed_logins_45m gte 2, f.mins_since_sim_swap lte 60]`
 
 ## 11. Docker
 
-- Multi-stage Dockerfile: Go builder with cached module download, `CGO_ENABLED=0`, small final image, non-root user, CA certificates (needed for the LLM call). Run `go test ./...` in a separate `test` stage.
-- `docker-compose.yml`: service `nightwatch`, ports `"${HOST_PORT:-8080}:${PORT:-8080}"`, `restart: unless-stopped`, and a working healthcheck that uses the same `PORT`.
-- **All container settings come from one `.env` file.** Load it with `env_file: [{path: .env, required: false}]`, so the stack also starts without it. Do not repeat values in the compose file or bake them into the image.
-- Commit `.env.example` with every variable, a comment and a safe default; create the local `.env` by copying it. `internal/config` is the only package that reads env. It applies the same defaults, validates values at startup and exits with a clear message on a bad one. Never log the API key.
+Follow the Docker and `.env` style of my other Go backends, written out here so you do not need to open them.
+
+- **One `compose.yml`, two Dockerfiles, one active `.env`.** No `docker-compose.yml`, no plain `Dockerfile`, no override files.
+- `Dockerfile.prod` (production): multi-stage, Go builder with cached module download, `CGO_ENABLED=0`, `-trimpath -ldflags="-s -w"`, small Alpine final image, non-root user, CA certificates (needed for the LLM call). A separate `test` stage runs `go test ./...`.
+- `Dockerfile.dev` (local debugging): Go Alpine image with gcc, musl-dev, wget and `air`. It does not copy the source: compose mounts it on `/app` through `APP_VOLUME`. `.air.toml` builds `./cmd` with `-race`, without stripping, and writes its binary and temp files to `/tmp/air`, not into the repository.
+- The production binary lives in `/usr/local/bin`, outside `/app`, so a volume on `/app` can never hide it.
+- `compose.yml`:
+
+```yaml
+# Container logs are capped so they cannot fill the disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  nightwatch:
+    logging: *default-logging
+    build:
+      context: .
+      dockerfile: ${BACKEND_DOCKERFILE:-Dockerfile.prod}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      PORT: "8080"
+    ports:
+      - "${APP_PORT:-127.0.0.1:8080}:8080"
+    volumes:
+      - ${APP_VOLUME:-/app/tmp}
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health | grep -q '\"ok\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+```
+
+- **The live server runs this file after every push.** Its `.env` may not have the new names, so the defaults above must stay: production Dockerfile, bound to `127.0.0.1:8080`. Keep the service name `nightwatch` and do not add a top-level `name:`; otherwise the old container keeps the port and the deploy fails.
+- Put the whole Docker change (new `compose.yml`, both Dockerfiles, `.env.example`, Makefile, `cmd/main.go` if it is new, and the removal of `docker-compose.yml` and `Dockerfile`) in **one commit**. A half change on `main` breaks the automatic deploy. Test stage: `docker build -f Dockerfile.prod --target test .`
+- **No PostgreSQL, Redis or Adminer.** Adminer is a database UI and this project has no database.
+- `.env.example`, grouped in sections like my other projects. Commit it; `.env` is a copy that is never committed:
 
 ```
-# Port on the host (compose only)
-HOST_PORT=8080
-# Port inside the container
-PORT=8080
+# --- App -------------------------------------------------------------------
+APP_NAME=night_watch
+# local or production
+APP_ENV=local
+# Port on the host. On the server: 127.0.0.1:8080 (only nginx can reach it)
+APP_PORT=8080
+# true = debug logs
+APP_DEBUG=true
+# Production: BACKEND_DOCKERFILE="Dockerfile.prod" and remove APP_VOLUME
+BACKEND_DOCKERFILE="Dockerfile.dev"
+APP_VOLUME=".:/app"
+
+# --- Log -------------------------------------------------------------------
 LOG_LEVEL=info
+
+# --- Session ---------------------------------------------------------------
 # Evict idle nights after this
 SESSION_IDLE_TTL=72h
+
+# --- Rule compiler ---------------------------------------------------------
 # Total budget to compile one ruleset
 COMPILE_TIMEOUT=5s
-# Empty = LLM off, deterministic parser only
+
+# --- LLM (optional) --------------------------------------------------------
+# Empty provider = LLM off, deterministic parser only
 LLM_PROVIDER=
 LLM_BASE_URL=
 LLM_MODEL=
@@ -331,7 +388,13 @@ LLM_MODEL=
 LLM_API_KEY=
 ```
 
-- Comments in `.env` files go on their own line. After an empty value, Docker Compose reads `LLM_PROVIDER=   # text` as the value `# text`, and the server then refuses to start.
+- **`.env` and `.env.example` in this folder are already written in this format. Do not rewrite, reformat or rename anything in them**; make `compose.yml`, the Makefile and `internal/config` fit them. Local `APP_PORT` is 8082 because 8080 and 8081 are in use. Remove the old `HOST_PORT`, `DOCKERFILE` and `APP_INTERNAL_PORT` names everywhere else.
+- The Makefile may `include .env` for `APP_PORT`, but must not `export` it: Make keeps the quotes of `"Dockerfile.dev"` and Compose then looks for a file with quotes in its name. Compose reads `.env` by itself.
+- The app listens on `PORT`, which compose sets. It must never read `APP_PORT`, because that can be `127.0.0.1:8080`.
+- `internal/config` is the only package that reads env. It applies the same defaults, validates values at startup and exits with a clear message on a bad one. `APP_DEBUG=true` means log level debug. The app must start with none of these set. Never log the API key.
+- Comments go on their own line. After an empty value, Docker Compose reads `LLM_PROVIDER=   # text` as the value `# text`, and the server then refuses to start.
+- Makefile: `dev` (`BACKEND_DOCKERFILE=Dockerfile.dev APP_VOLUME=.:/app docker compose up -d --build`), `prod` (`BACKEND_DOCKERFILE=Dockerfile.prod APP_VOLUME=/app/tmp docker compose up -d --build`, as on the server), and the targets below. Any `docker build` must name its file with `-f`. `APP_PORT` can contain an address, so build the replay URL from it correctly.
+- Before every push, build and start the **production** image and check `/health`. A green dev build is not enough.
 - The gap timeout is **not** an env variable: it comes from each night's `config.gap_timeout_ms`.
 - Go is **not installed** on this machine. Run every Go command through Docker, and provide Makefile targets `build`, `up`, `down`, `test`, `race`, `replay`. Host port 8081 is already in use.
 - Never commit secrets. `.env` goes in `.gitignore` and `.dockerignore`.
@@ -382,7 +445,7 @@ This is mandatory, not a suggestion. One module or feature = one commit = one pu
 
 After each module or feature, in this order:
 
-1. Run all tests and build the Docker image. Both must succeed. If not, fix it first. Never skip, delete or weaken a test to get green.
+1. Run all tests and build `Dockerfile.prod`. Both must succeed. If not, fix it first. Never skip, delete or weaken a test to get green.
 2. Start the container and check that `/health` returns `{"status":"ok"}`.
 3. `git status`: no `.env`, API key, password, binary or temporary file may be staged.
 4. Commit with a clear message, for example `feat(session): add sequencer with gap timeout`.
@@ -425,7 +488,7 @@ When the table is full, read `docs/problem_statement.txt` and `docs/rule_languag
 
 Run these and show me the real output. Do not claim success without it:
 
-- `docker compose up -d --build`, and `/health` returns `{"status":"ok"}`
+- `make prod`, then `make dev`; each time `/health` returns `{"status":"ok"}`
 - all tests pass, including `-race`
 - the replay of Night 0 matches all 7 deliveries, twice in a row
 - `docs/REQUIREMENTS.md` with all 19 rows, and the truth about any that FAIL

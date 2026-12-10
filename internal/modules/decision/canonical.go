@@ -1,4 +1,4 @@
-package event
+package decision
 
 import (
 	"encoding/json"

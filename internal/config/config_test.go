@@ -21,27 +21,39 @@ func TestLoadFromLookup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if cfg.Port != 8080 {
-			t.Fatalf("expected port 8080, got %d", cfg.Port)
+		if cfg.AppName != "night-watch" || cfg.AppEnv != "production" || cfg.AppDebug {
+			t.Fatalf("unexpected app defaults: %+v", cfg)
 		}
-		if cfg.LogLevel != slog.LevelInfo {
-			t.Fatalf("expected level INFO, got %v", cfg.LogLevel)
+		if cfg.Port != 8080 || cfg.LogLevel != slog.LevelInfo {
+			t.Fatalf("unexpected port/level: %d %v", cfg.Port, cfg.LogLevel)
 		}
-		if cfg.SessionIdleTTL != 72*time.Hour {
-			t.Fatalf("expected 72h, got %v", cfg.SessionIdleTTL)
-		}
-		if cfg.CompileTimeout != 5*time.Second {
-			t.Fatalf("expected 5s, got %v", cfg.CompileTimeout)
+		if cfg.SessionIdleTTL != 72*time.Hour || cfg.CompileTimeout != 5*time.Second {
+			t.Fatalf("unexpected durations: %v %v", cfg.SessionIdleTTL, cfg.CompileTimeout)
 		}
 		if cfg.LLMEnabled() {
 			t.Fatalf("expected LLM disabled by default")
 		}
 	})
 
-	t.Run("valid llm and overrides", func(t *testing.T) {
+	t.Run("app_debug forces debug log level and APP_INTERNAL_PORT fallback", func(t *testing.T) {
+		cfg, err := LoadFromLookup(mapLookup(map[string]string{
+			"APP_ENV":           "local",
+			"APP_DEBUG":         "true",
+			"APP_INTERNAL_PORT": "9000",
+			"LOG_LEVEL":         "info",
+		}))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.Port != 9000 || cfg.LogLevel != slog.LevelDebug {
+			t.Fatalf("expected port 9000 & DEBUG level, got %d %v", cfg.Port, cfg.LogLevel)
+		}
+	})
+
+	t.Run("valid llm and secret redaction", func(t *testing.T) {
 		cfg, err := LoadFromLookup(mapLookup(map[string]string{
 			"PORT":             "9090",
-			"LOG_LEVEL":        "debug",
+			"LOG_LEVEL":        "warn",
 			"SESSION_IDLE_TTL": "24h",
 			"COMPILE_TIMEOUT":  "4s",
 			"LLM_PROVIDER":     "openai",
@@ -51,11 +63,8 @@ func TestLoadFromLookup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !cfg.LLMEnabled() {
-			t.Fatalf("expected LLM enabled")
-		}
-		if cfg.LLMBaseURL != "https://api.openai.com/v1" {
-			t.Fatalf("unexpected default base url: %s", cfg.LLMBaseURL)
+		if !cfg.LLMEnabled() || cfg.LLMBaseURL != "https://api.openai.com/v1" {
+			t.Fatalf("unexpected LLM config: %+v", cfg)
 		}
 
 		var buf bytes.Buffer
@@ -70,12 +79,15 @@ func TestLoadFromLookup(t *testing.T) {
 		name string
 		env  map[string]string
 	}{
+		{"bad app env", map[string]string{"APP_ENV": "staging-unknown"}},
+		{"bad app debug", map[string]string{"APP_DEBUG": "notabool"}},
 		{"bad port string", map[string]string{"PORT": "abc"}},
 		{"bad port range", map[string]string{"PORT": "70000"}},
 		{"bad log level", map[string]string{"LOG_LEVEL": "trace"}},
 		{"bad ttl", map[string]string{"SESSION_IDLE_TTL": "-1h"}},
 		{"bad compile timeout zero", map[string]string{"COMPILE_TIMEOUT": "0s"}},
 		{"bad compile timeout >8s", map[string]string{"COMPILE_TIMEOUT": "10s"}},
+		{"inline comment after empty LLM_PROVIDER", map[string]string{"LLM_PROVIDER": "# comment"}},
 		{"unknown provider", map[string]string{"LLM_PROVIDER": "foo", "LLM_MODEL": "m", "LLM_API_KEY": "k"}},
 		{"provider missing key", map[string]string{"LLM_PROVIDER": "openai", "LLM_MODEL": "m"}},
 		{"provider missing model", map[string]string{"LLM_PROVIDER": "gemini", "LLM_API_KEY": "k"}},

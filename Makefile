@@ -2,19 +2,32 @@ ifneq (,$(wildcard ./.env))
     include .env
 endif
 
-HOST_PORT ?= 8080
+APP_PORT ?= 127.0.0.1:8080
 NIGHT_FILE ?= testdata/Night_Watch_Night_0.json
-REPLAY_URL ?= http://localhost:$(HOST_PORT)
+
+APP_PORT_CLEAN := $(patsubst 0.0.0.0:%,127.0.0.1:%,$(APP_PORT))
+ifeq ($(findstring :,$(APP_PORT_CLEAN)),)
+    REPLAY_HOST_PORT := 127.0.0.1:$(APP_PORT_CLEAN)
+else
+    REPLAY_HOST_PORT := $(APP_PORT_CLEAN)
+endif
+REPLAY_URL ?= http://$(REPLAY_HOST_PORT)
 
 GO_IMAGE := golang:1.26-alpine
 GO_CACHE_DIR := /tmp/nightwatch-go
 UID_GID := $(shell id -u):$(shell id -g)
 
-.PHONY: build up down test race replay
+.PHONY: dev prod build up down test race replay
+
+dev:
+	BACKEND_DOCKERFILE=Dockerfile.dev docker compose watch
+
+prod:
+	BACKEND_DOCKERFILE=Dockerfile.prod docker compose up -d --build
 
 build:
-	docker build --target test .
-	docker compose build
+	docker build -f Dockerfile.prod --target test .
+	BACKEND_DOCKERFILE=Dockerfile.prod docker compose build
 
 up:
 	docker compose up -d --build

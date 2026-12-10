@@ -1,0 +1,20 @@
+FROM golang:1.26-alpine
+
+RUN apk add --no-cache gcc musl-dev ca-certificates && \
+    GOBIN=/usr/local/bin go install github.com/air-verse/air@latest && \
+    addgroup -S -g 10001 nightwatch && \
+    adduser -S -u 10001 -G nightwatch -h /home/nightwatch nightwatch && \
+    mkdir -p /src /cache/gopath /cache/gobuild /tmp/air && \
+    chown -R nightwatch:nightwatch /src /cache /tmp/air /home/nightwatch
+
+ENV GOPATH=/cache/gopath \
+    GOCACHE=/cache/gobuild \
+    CGO_ENABLED=1
+
+WORKDIR /src
+COPY --chown=nightwatch:nightwatch go.mod go.sum ./
+USER nightwatch:nightwatch
+RUN go mod download
+
+COPY --chown=nightwatch:nightwatch . .
+CMD ["air", "-c", ".air.toml"]
