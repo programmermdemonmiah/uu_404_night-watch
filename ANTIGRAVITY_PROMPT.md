@@ -45,7 +45,10 @@ internal/modules/
 pkg/clock/                           clock and timers, replaceable in tests
 pkg/jsonx/                           strict JSON decoding helpers
 routes/routes.go                     GET /health and POST /decide, at the root, no /v1 prefix
-tests/e2e/                           full-night tests over HTTP
+tests/                               ALL tests, nothing beside the code
+  config/  routes/                   config and route tests
+  modules/<name>/                    one folder per module: decision, session, bank, fact, rule, compiler
+  e2e/                               full-night tests over HTTP
 testdata/  docs/
 compose.yml  Dockerfile.dev  Dockerfile.prod  .air.toml  .dockerignore  .gitignore  .env.example  Makefile  README.md
 ```
@@ -53,7 +56,8 @@ compose.yml  Dockerfile.dev  Dockerfile.prod  .air.toml  .dockerignore  .gitigno
 - Request flow: `routes -> middleware -> handler -> validation -> service -> repository`. Handlers are thin: read the body, call the service, write the result. No business logic in handlers or routes.
 - **All validation lives in `modules/decision`**: `validation.go` runs the checks in the order of section 3, `validation_rules.go` holds the required fields, types and enums of each event type as data. Nothing after it checks the payload's shape again. Checks that need a session (UNKNOWN_SESSION, UNKNOWN_ACCOUNT, 409s) get it through the session module.
 - Imports go one way: `decision -> session -> bank -> rule, fact -> model`; `session -> compiler -> model`. No cycles, no globals; `di_container` is the only place that wires things.
-- Unit tests sit beside the code as `_test.go`.
+- **Every `_test.go` file lives under `tests/`.** None in `routes/`, `internal/`, `pkg/` or `cmd/`. Tests are their own packages (`package bank_test`), import the code and use only its exported API. If a test needs something unexported, test the same behaviour through the public function; export a name only when there is no other way. Never drop or weaken a test to move it. Shared helpers go in `tests/testutil/`.
+- `go test ./...` from the root still runs everything. For coverage use `-coverpkg=./internal/...,./routes/...,./pkg/...`, because the tests are in other packages. Paths to `testdata/` must work from the new folders, and `.air.toml` excludes `tests`.
 - HTTP: Gin, as in my other projects, in release mode. Read the raw body and decode it yourself. **Do not use Gin's binding or validator tags**: they cannot tell a missing field from null or a wrong type, which the contest grades separately. A panic must return JSON, never an HTML or empty body.
 - Otherwise only the standard library (`log/slog`, `encoding/json`) and `golang.org/x/text/unicode/norm`. No database: `session/repository.go` is an in-memory store.
 - This is only the folder layout. Do not open or copy code from my other projects: the contest forbids pre-written code.

@@ -1,4 +1,4 @@
-package config
+package config_test
 
 import (
 	"bytes"
@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nightwatch/internal/config"
 )
 
 func TestLoadFromLookup(t *testing.T) {
@@ -17,7 +19,7 @@ func TestLoadFromLookup(t *testing.T) {
 	}
 
 	t.Run("defaults", func(t *testing.T) {
-		cfg, err := LoadFromLookup(mapLookup(nil))
+		cfg, err := config.LoadFromLookup(mapLookup(nil))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -36,7 +38,7 @@ func TestLoadFromLookup(t *testing.T) {
 	})
 
 	t.Run("app_debug forces debug log level and PORT never reads APP_PORT", func(t *testing.T) {
-		cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		cfg, err := config.LoadFromLookup(mapLookup(map[string]string{
 			"APP_ENV":   "local",
 			"APP_DEBUG": "true",
 			"APP_PORT":  "127.0.0.1:8082",
@@ -52,7 +54,7 @@ func TestLoadFromLookup(t *testing.T) {
 	})
 
 	t.Run("valid anthropic llm and secret redaction", func(t *testing.T) {
-		cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		cfg, err := config.LoadFromLookup(mapLookup(map[string]string{
 			"PORT":             "9090",
 			"LOG_LEVEL":        "warn",
 			"SESSION_IDLE_TTL": "24h",
@@ -97,7 +99,7 @@ func TestLoadFromLookup(t *testing.T) {
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := LoadFromLookup(mapLookup(tc.env)); err == nil {
+			if _, err := config.LoadFromLookup(mapLookup(tc.env)); err == nil {
 				t.Fatalf("expected error for %s, got nil", tc.name)
 			}
 		})

@@ -1,4 +1,4 @@
-package decision
+package decision_test
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	apperrors "nightwatch/internal/errors"
+	"nightwatch/internal/modules/decision"
 )
 
 func TestParseAndValidate_BasicAndPrecedence(t *testing.T) {
@@ -33,7 +34,7 @@ func TestParseAndValidate_BasicAndPrecedence(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ev, verr := ParseAndValidate([]byte(tc.body))
+			ev, verr := decision.ParseAndValidate([]byte(tc.body))
 			if tc.wantErr {
 				if verr == nil {
 					t.Fatalf("expected error %s, got nil", tc.wantCode)
@@ -66,8 +67,8 @@ func TestCanonicalizeObject(t *testing.T) {
 		"seq": 2,
 		"session_id": "S-1"
 	}`
-	evA, errA := ParseAndValidate([]byte(a))
-	evB, errB := ParseAndValidate([]byte(b))
+	evA, errA := decision.ParseAndValidate([]byte(a))
+	evB, errB := decision.ParseAndValidate([]byte(b))
 	if errA != nil || errB != nil {
 		t.Fatalf("unexpected errA=%v errB=%v", errA, errB)
 	}

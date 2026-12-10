@@ -1,4 +1,4 @@
-package rule
+package rule_test
 
 import (
 	"math"
@@ -7,6 +7,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"nightwatch/internal/model"
+	"nightwatch/internal/modules/rule"
 )
 
 func TestEvalOperators_StrictTypesAndMissingAndBanglaNFC(t *testing.T) {
@@ -70,7 +71,7 @@ func TestEvalOperators_StrictTypesAndMissingAndBanglaNFC(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := EvalCondition(tc.cond, lookup)
+			got := rule.EvalCondition(tc.cond, lookup)
 			if got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}

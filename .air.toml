@@ -5,7 +5,7 @@ tmp_dir = "/tmp/air"
   cmd = "CGO_ENABLED=1 go build -race -o /tmp/air/nightwatch ./cmd"
   bin = "/tmp/air/nightwatch"
   include_ext = ["go", "mod", "sum"]
-  exclude_dir = ["testdata", "docs", ".git"]
+  exclude_dir = ["tests", "testdata", "docs", ".git"]
   exclude_regex = ["_test\\.go$"]
   delay = 300
   stop_on_error = true
