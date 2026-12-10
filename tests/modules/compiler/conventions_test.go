@@ -15,6 +15,8 @@ func TestConventionsFixWhatTheDeskNeverMeans(t *testing.T) {
 		{"a real not stays", `it is not the case that the place is "Dhaka"`, `["not",["event.geo","eq","Dhaka"]]`, `{"not":{"fact":"event.geo","op":"eq","value":"Dhaka"}}`},
 		{"missing or null", `the memo is missing or null`, `["event.memo","eq",null]`, `{"fact":"event.memo","op":"is_missing","value":null}`},
 		{"operator written first", `the amount is 5 or more`, `["gte","event.amount",5]`, `{"fact":"event.amount","op":"gte","value":5}`},
+		{"one bracket too many", `the place is "a]" or "b"`, `["any",["event.geo","eq","a]"],["event.geo","eq","b"]]]`, `{"any":[{"fact":"event.geo","op":"eq","value":"a]"},{"fact":"event.geo","op":"eq","value":"b"}]}`},
+		{"one bracket too few", `the place is "a" or "b"`, `["any",["event.geo","eq","a"],["event.geo","eq","b"]`, `{"any":[{"fact":"event.geo","op":"eq","value":"a"},{"fact":"event.geo","op":"eq","value":"b"}]}`},
 		{"empty group", `any of an empty list of conditions`, `["any"]`, `{"any":[]}`},
 	}
 	for _, tc := range cases {

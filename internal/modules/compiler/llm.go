@@ -42,7 +42,7 @@ const (
 
 	// Near the deadline a chunk that has no answer yet is also asked without thinking. That answer
 	// is fast but a little less exact, so it is used only if the careful one does not come in time.
-	quickBeforeDeadline = 2600 * time.Millisecond
+	quickBeforeDeadline = 3200 * time.Millisecond
 	answerMargin        = 100 * time.Millisecond
 	quickMaxConcurrent  = 10
 )
@@ -132,7 +132,7 @@ func (t *ClaudeTranslator) translateChunk(ctx context.Context, texts []string) (
 		err   error
 		quick bool
 	}
-	results := make(chan result, llmMaxAttempts+1)
+	results := make(chan result, llmMaxAttempts+2)
 	got := make(map[string]CachedRule, len(texts))
 	doubtful := make(map[string]CachedRule)
 	quickGot := make(map[string]CachedRule)
@@ -185,6 +185,7 @@ func (t *ClaudeTranslator) translateChunk(ctx context.Context, texts []string) (
 	}
 
 	var errs []error
+	backedUp := false
 	for {
 		select {
 		case res := <-results:
@@ -209,6 +210,11 @@ func (t *ClaudeTranslator) translateChunk(ctx context.Context, texts []string) (
 			}
 			if res.err != nil {
 				errs = append(errs, res.err)
+				// An unreadable answer may come again, so have a quick one ready as well.
+				if !res.quick && !backedUp && ctx.Err() == nil {
+					backedUp = true
+					start(true)
+				}
 			}
 			if !res.quick && started < llmMaxAttempts && ctx.Err() == nil {
 				start(false)
@@ -347,6 +353,14 @@ func ParseTranslations(answer string, texts []string) (map[string]CachedRule, er
 	var errs []error
 	for i, line := range lines {
 		r, err := ParseTranslation(line)
+		if err != nil {
+			if fixed, ok := balanceBrackets(line); ok {
+				if again, errAgain := ParseTranslation(fixed); errAgain == nil {
+					r, err = again, nil
+					r.repaired = true
+				}
+			}
+		}
 		if err == nil {
 			r.When = applyConventions(texts[i], r.When)
 		}
@@ -544,4 +558,42 @@ func isOperator(s string) bool {
 		return true
 	}
 	return false
+}
+
+// balanceBrackets repairs the most common slip in an answer: one closing bracket too many or too few
+// at the end of the condition. The group that was meant can still be another one, so a repaired
+// translation is always doubtful.
+func balanceBrackets(line string) (string, bool) {
+	start, end := strings.Index(line, `"when":`), strings.LastIndex(line, `,"decision"`)
+	if start < 0 || end < start {
+		return "", false
+	}
+	start += len(`"when":`)
+	when := strings.TrimSpace(line[start:end])
+	open, inString := 0, false
+	for i := 0; i < len(when); i++ {
+		switch c := when[i]; {
+		case inString && c == '\\':
+			i++
+		case c == '"':
+			inString = !inString
+		case !inString && c == '[':
+			open++
+		case !inString && c == ']':
+			open--
+		}
+	}
+	switch {
+	case open == 0 || inString:
+		return "", false
+	case open > 0:
+		when += strings.Repeat("]", open)
+	default:
+		extra := strings.Repeat("]", -open)
+		if !strings.HasSuffix(when, extra) {
+			return "", false
+		}
+		when = strings.TrimSuffix(when, extra)
+	}
+	return line[:start] + when + line[end:], true
 }

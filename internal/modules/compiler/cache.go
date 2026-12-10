@@ -12,6 +12,7 @@ type CachedRule struct {
 	Then model.Outcome
 	Stop bool
 
+	repaired    bool // the answer had a wrong number of brackets
 	provisional bool // a late, quick translation: good enough to use once, not to keep
 }
 

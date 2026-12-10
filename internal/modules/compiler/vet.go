@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -74,6 +75,9 @@ func rewriteAll(cs []model.Condition, saysNot, saysMissing bool) []model.Conditi
 // doubt returns why a translation may not be what the text says, or nil. A doubtful translation can
 // still be right, so the caller asks again instead of failing.
 func doubt(text string, r CachedRule) error {
+	if r.repaired {
+		return errors.New("the brackets of the translation were repaired")
+	}
 	text = straightQuotes(text)
 	var leaves []*model.Leaf
 	nots := 0

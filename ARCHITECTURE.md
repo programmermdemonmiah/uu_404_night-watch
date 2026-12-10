@@ -39,7 +39,7 @@ A rule arrives as a sentence. It becomes a small tree of comparisons, for exampl
 
 1. **Claude translates.** The prompt, `translator_prompt.md`, holds the keyword table and the conventions of the desk. Normally each rule is one request, and all rules of a ruleset are sent at the same time. When many nights start together, up to two rules share a request, because the API limits how many requests may run at once.
 2. **We check the translation** (`vet.go`). The conventions make many mistakes visible: every number and quoted word of the sentence must be in the translation, "missing or null" must be `is_missing`, and so on. A doubtful translation is asked for again. It counts only when a second request gives the same one, or when time runs out and there is nothing better.
-3. **Time is limited.** The grader waits 8 seconds and we stop at 6. A slow request gets a second one beside it. Shortly before the end we also ask for a quick answer without thinking, and use it only if no careful one came.
+3. **Time is limited.** The grader waits 8 seconds and we stop at 6. A slow request gets a second one beside it. Shortly before the end, or when an answer cannot be read, we also ask for a quick answer without thinking. It is used only if no careful one comes.
 4. **The parser is the backup** for a rule that Claude did not translate. If it cannot read the rule either, the answer is `422 COMPILATION_FAILED`.
 
 Claude only translates. It never sees an event and never decides about money. The same rules and events always go through the same exact code.

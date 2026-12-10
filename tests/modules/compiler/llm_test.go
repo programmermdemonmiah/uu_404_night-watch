@@ -283,3 +283,27 @@ func TestQuickAnswerIsUsedOnceWhenThinkingIsLate(t *testing.T) {
 		}
 	}
 }
+
+func TestQuickAnswerReplacesUnreadableOnes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		answer := "Wait, let me think again."
+		if strings.Contains(string(body), `"disabled"`) {
+			answer = goodAnswer
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "msg_1", "type": "message", "role": "assistant", "model": "test-model", "stop_reason": "end_turn",
+			"content": []any{map[string]any{"type": "text", "text": answer}},
+			"usage":   map[string]any{"input_tokens": 1, "output_tokens": 1},
+		})
+	}))
+	defer srv.Close()
+	rs, err := compileOne(t, compiler.NewServiceWithLLM(nil, newTranslator(srv, 0), nil), simpleRule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if op := ruleOp(t, rs); op != "gt" {
+		t.Fatalf("op = %v, want the quick answer's gt, not the parser's gte", op)
+	}
+}
