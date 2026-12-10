@@ -1060,6 +1060,751 @@
         }
       },
       "response": []
+    },
+    {
+      "name": "23 All Event Types - SESSION_START",
+      "id": "a1230001-7c1b-4e91-9b10-000000000023",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Fresh session on every run so all 15 event types can be re-run idempotently.",
+              "pm.collectionVariables.set('allTypesSessionId', 'S-PM-ALL-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is ACK', () => pm.expect(body.decision).to.eql('ACK'));",
+              "pm.test('reason_codes', () => pm.expect(body.reason_codes).to.eql(['NONE']));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 1,\n  \"ts\": \"2026-12-10T22:30:00+06:00\",\n  \"received_at\": \"2026-12-10T22:30:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:30:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 1,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      {\n        \"account_id\": \"A-113\",\n        \"customer_id\": \"C-113\",\n        \"balance\": 20000\n      },\n      {\n        \"account_id\": \"A-220\",\n        \"customer_id\": \"C-220\",\n        \"balance\": 10000\n      }\n    ],\n    \"rules\": {\n      \"version\": \"R-ALL-1\",\n      \"default\": {\n        \"decision\": \"APPROVE\",\n        \"reason\": \"NONE\"\n      },\n      \"rules\": []\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "24 All Event Types - DEVICE_CHANGE",
+      "id": "a1230001-7c1b-4e91-9b10-000000000024",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is ACK', () => pm.expect(body.decision).to.eql('ACK'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 2,\n  \"ts\": \"2026-12-10T22:32:00+06:00\",\n  \"received_at\": \"2026-12-10T22:32:01+06:00\",\n  \"type\": \"DEVICE_CHANGE\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"old_device_id\": \"D-old1\",\n  \"new_device_id\": \"D-ff02\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "25 All Event Types - PASSWORD_RESET",
+      "id": "a1230001-7c1b-4e91-9b10-000000000025",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is ACK', () => pm.expect(body.decision).to.eql('ACK'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 3,\n  \"ts\": \"2026-12-10T22:34:00+06:00\",\n  \"received_at\": \"2026-12-10T22:34:01+06:00\",\n  \"type\": \"PASSWORD_RESET\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"device_id\": \"D-ff02\",\n  \"method\": \"SMS_OTP\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "26 All Event Types - BENEFICIARY_ADD",
+      "id": "a1230001-7c1b-4e91-9b10-000000000026",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is ACK', () => pm.expect(body.decision).to.eql('ACK'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 4,\n  \"ts\": \"2026-12-10T22:36:00+06:00\",\n  \"received_at\": \"2026-12-10T22:36:01+06:00\",\n  \"type\": \"BENEFICIARY_ADD\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"beneficiary\": {\n    \"account_id\": \"A-220\",\n    \"bank\": \"Byte City Bank\",\n    \"name\": \"Nadia Rahman\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "27 All Event Types - SALARY_CREDIT (Money In)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000027",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is APPROVE', () => pm.expect(body.decision).to.eql('APPROVE'));",
+              "pm.test('balance_after credited to 50000', () => pm.expect(body.balance_after).to.eql(50000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 5,\n  \"ts\": \"2026-12-10T22:38:00+06:00\",\n  \"received_at\": \"2026-12-10T22:38:01+06:00\",\n  \"type\": \"SALARY_CREDIT\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 30000,\n  \"source\": \"Acme Garments Ltd\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "28 All Event Types - REMITTANCE_IN (Money In)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000028",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is APPROVE', () => pm.expect(body.decision).to.eql('APPROVE'));",
+              "pm.test('balance_after credited to 60000', () => pm.expect(body.balance_after).to.eql(60000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 6,\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"received_at\": \"2026-12-10T22:40:01+06:00\",\n  \"type\": \"REMITTANCE_IN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 10000,\n  \"source_country\": \"MY\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "29 All Event Types - MFS_CASHOUT (Money Out)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000029",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is APPROVE', () => pm.expect(body.decision).to.eql('APPROVE'));",
+              "pm.test('balance_after debited to 55000', () => pm.expect(body.balance_after).to.eql(55000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 7,\n  \"ts\": \"2026-12-10T22:42:00+06:00\",\n  \"received_at\": \"2026-12-10T22:42:01+06:00\",\n  \"type\": \"MFS_CASHOUT\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 5000,\n  \"agent_id\": \"AG-4401\",\n  \"geo\": \"Rajshahi\",\n  \"memo\": \"বাজার খরচ\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "30 All Event Types - CARD_TXN (Money Out)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000030",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is APPROVE', () => pm.expect(body.decision).to.eql('APPROVE'));",
+              "pm.test('balance_after debited to 52000', () => pm.expect(body.balance_after).to.eql(52000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 8,\n  \"ts\": \"2026-12-10T22:44:00+06:00\",\n  \"received_at\": \"2026-12-10T22:44:01+06:00\",\n  \"type\": \"CARD_TXN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 3000,\n  \"card_id\": \"CARD-9901\",\n  \"merchant\": {\n    \"id\": \"M-550\",\n    \"category\": \"GROCERY\",\n    \"country\": \"BD\"\n  },\n  \"entry_mode\": \"POS\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "31 All Event Types - BILL_PAY (Money Out)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000031",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is APPROVE', () => pm.expect(body.decision).to.eql('APPROVE'));",
+              "pm.test('balance_after debited to 50000', () => pm.expect(body.balance_after).to.eql(50000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 9,\n  \"ts\": \"2026-12-10T22:46:00+06:00\",\n  \"received_at\": \"2026-12-10T22:46:01+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 2000,\n  \"biller_category\": \"ELECTRICITY\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "32 All Event Types - BILL_PAY (INSUFFICIENT_FUNDS)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000032",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is DECLINE', () => pm.expect(body.decision).to.eql('DECLINE'));",
+              "pm.test('reason_codes is INSUFFICIENT_FUNDS', () => pm.expect(body.reason_codes).to.eql(['INSUFFICIENT_FUNDS']));",
+              "pm.test('balance_after unchanged at 50000', () => pm.expect(body.balance_after).to.eql(50000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 10,\n  \"ts\": \"2026-12-10T22:47:00+06:00\",\n  \"received_at\": \"2026-12-10T22:47:01+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 90000,\n  \"biller_category\": \"GAS\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "33 All Event Types - RULES_UPDATE (Default HOLD)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000033",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is ACK', () => pm.expect(body.decision).to.eql('ACK'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 11,\n  \"ts\": \"2026-12-10T22:48:00+06:00\",\n  \"received_at\": \"2026-12-10T22:48:00+06:00\",\n  \"type\": \"RULES_UPDATE\",\n  \"rules\": {\n    \"version\": \"R-ALL-2\",\n    \"default\": {\n      \"decision\": \"HOLD\",\n      \"reason\": \"MULE_ACTIVITY\"\n    },\n    \"rules\": []\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "34 All Event Types - TRANSFER (INTERNAL HOLD)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000034",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is HOLD', () => pm.expect(body.decision).to.eql('HOLD'));",
+              "pm.test('reason_codes is MULE_ACTIVITY', () => pm.expect(body.reason_codes).to.eql(['MULE_ACTIVITY']));",
+              "pm.test('balance_after reserved to 40000', () => pm.expect(body.balance_after).to.eql(40000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 12,\n  \"ts\": \"2026-12-10T22:50:00+06:00\",\n  \"received_at\": \"2026-12-10T22:50:01+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 10000,\n  \"rail\": \"INTERNAL\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Rajshahi\",\n  \"counterparty\": {\n    \"account_id\": \"A-220\",\n    \"bank\": \"Byte City Bank\",\n    \"name\": \"Nadia Rahman\",\n    \"first_seen\": null\n  },\n  \"memo\": null\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "35 All Event Types - TRANSFER (HOLD_CAPACITY_EXCEEDED)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000035",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision upgraded to APPROVE', () => pm.expect(body.decision).to.eql('APPROVE'));",
+              "pm.test('reason_codes is HOLD_CAPACITY_EXCEEDED', () => pm.expect(body.reason_codes).to.eql(['HOLD_CAPACITY_EXCEEDED']));",
+              "pm.test('balance_after debited to 35000', () => pm.expect(body.balance_after).to.eql(35000));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 13,\n  \"ts\": \"2026-12-10T22:52:00+06:00\",\n  \"received_at\": \"2026-12-10T22:52:01+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1,\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\"\n  },\n  \"account_id\": \"A-113\",\n  \"amount\": 5000,\n  \"rail\": \"INTERNAL\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Rajshahi\",\n  \"counterparty\": {\n    \"account_id\": \"A-220\",\n    \"bank\": \"Byte City Bank\",\n    \"name\": \"Nadia Rahman\",\n    \"first_seen\": null\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "36 All Event Types - ANALYST_VERDICT (LEGIT)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000036",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is ACK', () => pm.expect(body.decision).to.eql('ACK'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 14,\n  \"ts\": \"2026-12-10T22:55:00+06:00\",\n  \"received_at\": \"2026-12-10T22:55:00+06:00\",\n  \"type\": \"ANALYST_VERDICT\",\n  \"ref_seq\": 12,\n  \"verdict\": \"LEGIT\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "37 All Event Types - SESSION_END",
+      "id": "a1230001-7c1b-4e91-9b10-000000000037",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision is ACK', () => pm.expect(body.decision).to.eql('ACK'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{allTypesSessionId}}\",\n  \"seq\": 15,\n  \"ts\": \"2026-12-10T22:59:00+06:00\",\n  \"received_at\": \"2026-12-10T22:59:00+06:00\",\n  \"type\": \"SESSION_END\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "38 Error - Unknown path (404 NOT_FOUND)",
+      "id": "a1230001-7c1b-4e91-9b10-000000000038",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 404', () => pm.response.to.have.status(404));",
+              "pm.test('error is NOT_FOUND', () => pm.expect(body.error).to.eql('NOT_FOUND'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/unknown-path",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "unknown-path"
+          ]
+        }
+      },
+      "response": []
     }
   ],
   "variable": [
@@ -1076,6 +1821,11 @@
     {
       "key": "orderSessionId",
       "value": "S-PM-ORDER",
+      "type": "string"
+    },
+    {
+      "key": "allTypesSessionId",
+      "value": "S-PM-ALL",
       "type": "string"
     }
   ]
