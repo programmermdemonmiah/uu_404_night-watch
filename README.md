@@ -39,7 +39,7 @@ make replay   # sends the official Night 0 to the running service and compares e
 
 All tests are in `tests/`. The main one is `tests/reference`: a second, simple implementation of the problem statement, which reads the feature definitions from the text of the Rule Language document. Random nights go to both, in shuffled bursts with duplicates and lost events, and every answer must be equal.
 
-To try the API by hand, import [docs/postman/night_watch.postman_collection.json](docs/postman/night_watch.postman_collection.json) into Postman.
+To try the API by hand, import [docs/postman/Night_Watch_API.postman_collection.json](docs/postman/Night_Watch_API.postman_collection.json) into Postman.
 
 ## Errors
 

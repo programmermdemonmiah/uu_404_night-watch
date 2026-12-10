@@ -1,0 +1,1082 @@
+{
+  "info": {
+    "_postman_id": "ec8d0da3-0dfc-528b-816f-1d148204a1e7",
+    "name": "Night Watch API",
+    "description": "Press Run to send all requests from top to bottom. By hand, send them in this order too: 02 starts a new night.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Health",
+      "id": "2eed2500-c114-5971-bc95-79d5952237b5",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is ok', () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.eql({ status: 'ok' }); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "health"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "02 Night 0 - SESSION_START",
+      "id": "67770dee-865e-57bc-952c-246ece73c57e",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A new night on every run, so the collection can be run again.",
+              "pm.collectionVariables.set('sessionId', 'S-PM-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 1,\n  \"received_at\": \"2026-12-10T22:30:00+06:00\",\n  \"ts\": \"2026-12-10T22:30:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:30:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      {\n        \"account_id\": \"A-113\",\n        \"customer_id\": \"C-113\",\n        \"balance\": 80000\n      }\n    ],\n    \"rules\": {\n      \"version\": \"R-1\",\n      \"default\": {\n        \"decision\": \"APPROVE\",\n        \"reason\": \"NONE\"\n      },\n      \"rules\": [\n        {\n          \"id\": \"R-ATO-02\",\n          \"priority\": 10,\n          \"enabled\": true,\n          \"text\": \"If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules.\"\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "03 Night 0 - LOGIN",
+      "id": "bba7683c-5919-51d3-8e77-2b814e6ca4de",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 2,\n  \"received_at\": \"2026-12-10T22:40:02+06:00\",\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "04 Night 0 - LOGIN",
+      "id": "88b00284-a968-5c9e-a61a-cab8fe78ed14",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 3,\n  \"received_at\": \"2026-12-10T23:06:10+06:00\",\n  \"ts\": \"2026-12-10T23:03:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "05 Night 0 - SIM_SWAP",
+      "id": "fb6954c1-70c0-54df-9d8a-3a89aa24e492",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 4,\n  \"received_at\": \"2026-12-10T23:05:04+06:00\",\n  \"ts\": \"2026-12-10T23:05:00+06:00\",\n  \"type\": \"SIM_SWAP\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "06 Night 0 - RULES_UPDATE",
+      "id": "c3cf4bb7-4bde-578d-9a5d-ff0e097af861",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 5,\n  \"received_at\": \"2026-12-10T23:10:00+06:00\",\n  \"ts\": \"2026-12-10T23:10:00+06:00\",\n  \"type\": \"RULES_UPDATE\",\n  \"rules\": {\n    \"version\": \"R-2\",\n    \"default\": {\n      \"decision\": \"APPROVE\",\n      \"reason\": \"NONE\"\n    },\n    \"rules\": [\n      {\n        \"id\": \"R-ATO-02\",\n        \"priority\": 10,\n        \"enabled\": true,\n        \"text\": \"Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules.\"\n      },\n      {\n        \"id\": \"R-ATO-03\",\n        \"priority\": 20,\n        \"enabled\": true,\n        \"text\": \"If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest.\"\n      }\n    ]\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "07 Night 0 - TRANSFER",
+      "id": "b52599a2-cbce-5566-a235-3580b8d9da45",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"HOLD\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"ACCOUNT_TAKEOVER\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([\"R-ATO-03\"]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('balance_after', () => pm.expect(body[\"balance_after\"]).to.eql(65000));",
+              "pm.test('facts', () => pm.expect(body[\"facts\"]).to.eql({\"f.mins_since_sim_swap\": 15, \"counterparty.is_new\": true, \"f.out_count_10m\": 0, \"f.failed_logins_45m\": 2}));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 15000,\n  \"memo\": \"invest bonus\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "08 Night 0 - SESSION_END",
+      "id": "052c103f-2819-5273-8f28-d0e52ea73a16",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 7,\n  \"received_at\": \"2026-12-10T23:30:00+06:00\",\n  \"ts\": \"2026-12-10T23:30:00+06:00\",\n  \"type\": \"SESSION_END\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "09 Duplicate - Same TRANSFER again gives the same answer",
+      "id": "75bce8e4-71e4-5c85-a117-2b26f05b19eb",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"HOLD\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"ACCOUNT_TAKEOVER\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([\"R-ATO-03\"]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('balance_after', () => pm.expect(body[\"balance_after\"]).to.eql(65000));",
+              "pm.test('facts', () => pm.expect(body[\"facts\"]).to.eql({\"f.mins_since_sim_swap\": 15, \"counterparty.is_new\": true, \"f.out_count_10m\": 0, \"f.failed_logins_45m\": 2}));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 15000,\n  \"memo\": \"invest bonus\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "10 Duplicate - Same seq with another amount",
+      "id": "304462fd-b6ed-5f9e-96d3-65394c2c473e",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 409', () => pm.response.to.have.status(409));",
+              "pm.test('error is PAYLOAD_MISMATCH', () => pm.expect(body.error).to.eql('PAYLOAD_MISMATCH'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at seq', () => pm.expect(body.field).to.eql('seq'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 99,\n  \"memo\": \"invest bonus\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "11 Wrong order - SESSION_START",
+      "id": "865673f6-bbd1-5417-b0e2-da92dbafdaaa",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A new night on every run, so the collection can be run again.",
+              "pm.collectionVariables.set('orderSessionId', 'S-PM-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{orderSessionId}}\",\n  \"seq\": 1,\n  \"received_at\": \"2026-12-10T22:30:00+06:00\",\n  \"ts\": \"2026-12-10T22:30:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:30:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      {\n        \"account_id\": \"A-113\",\n        \"customer_id\": \"C-113\",\n        \"balance\": 80000\n      }\n    ],\n    \"rules\": {\n      \"version\": \"R-1\",\n      \"default\": {\n        \"decision\": \"APPROVE\",\n        \"reason\": \"NONE\"\n      },\n      \"rules\": [\n        {\n          \"id\": \"R-ATO-02\",\n          \"priority\": 10,\n          \"enabled\": true,\n          \"text\": \"If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules.\"\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "12 Wrong order - seq 3 comes before seq 2 (waits about 1.5 s)",
+      "id": "3b254cfb-2b9c-5d26-b6d2-160eacd1ca6b",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('decision', () => pm.expect(body[\"decision\"]).to.eql(\"ACK\"));",
+              "pm.test('reason_codes', () => pm.expect(body[\"reason_codes\"]).to.eql([\"NONE\"]));",
+              "pm.test('matched_rules', () => pm.expect(body[\"matched_rules\"]).to.eql([]));",
+              "pm.test('actions', () => pm.expect(body[\"actions\"]).to.eql([]));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));",
+              "pm.test('waited for the missing event', () => pm.expect(pm.response.responseTime).to.be.above(1400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{orderSessionId}}\",\n  \"seq\": 3,\n  \"received_at\": \"2026-12-10T23:06:10+06:00\",\n  \"ts\": \"2026-12-10T23:03:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "13 Wrong order - seq 2 comes too late",
+      "id": "71a244bd-5414-5272-8e7a-b7bace0d5a00",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 409', () => pm.response.to.have.status(409));",
+              "pm.test('error is STALE_SEQ', () => pm.expect(body.error).to.eql('STALE_SEQ'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at seq', () => pm.expect(body.field).to.eql('seq'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{orderSessionId}}\",\n  \"seq\": 2,\n  \"received_at\": \"2026-12-10T22:40:02+06:00\",\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "14 Wrong order - Account that is not in this night",
+      "id": "76ad1db2-909a-56e9-a463-40c7939fc925",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is UNKNOWN_ACCOUNT', () => pm.expect(body.error).to.eql('UNKNOWN_ACCOUNT'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at account_id', () => pm.expect(body.field).to.eql('account_id'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{orderSessionId}}\",\n  \"seq\": 4,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-999\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 15000,\n  \"memo\": \"invest bonus\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "15 Error - GET /decide",
+      "id": "8dcc1f3a-62d9-5f5a-9893-30fda95c8f11",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 405', () => pm.response.to.have.status(405));",
+              "pm.test('error is METHOD_NOT_ALLOWED', () => pm.expect(body.error).to.eql('METHOD_NOT_ALLOWED'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "16 Error - Empty body",
+      "id": "bcca3110-5ddd-5872-8ac5-dbf74b64d122",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is MALFORMED_JSON', () => pm.expect(body.error).to.eql('MALFORMED_JSON'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "17 Error - Broken JSON",
+      "id": "46037bfb-7d43-5f91-b4b5-47fb56686adc",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is MALFORMED_JSON', () => pm.expect(body.error).to.eql('MALFORMED_JSON'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"type\": LOGIN\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "18 Error - Amount is missing",
+      "id": "87727e4d-0ced-5f27-9018-e9dc837d59e5",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is MISSING_FIELD', () => pm.expect(body.error).to.eql('MISSING_FIELD'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at amount', () => pm.expect(body.field).to.eql('amount'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"memo\": \"invest bonus\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "19 Error - Amount is text",
+      "id": "05619895-c0d8-5e40-9667-84396acfe30d",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is INVALID_FIELD', () => pm.expect(body.error).to.eql('INVALID_FIELD'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at amount', () => pm.expect(body.field).to.eql('amount'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": \"15000\",\n  \"memo\": \"invest bonus\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "20 Error - Unknown rail",
+      "id": "c7da7d50-105b-5e4c-9844-7f641849744e",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is INVALID_FIELD', () => pm.expect(body.error).to.eql('INVALID_FIELD'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at rail', () => pm.expect(body.field).to.eql('rail'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"BKASH\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 15000,\n  \"memo\": \"invest bonus\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "21 Error - Unknown event type",
+      "id": "2a1f6a0c-4912-5d8a-adcc-8457d345e0cb",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is UNKNOWN_TYPE', () => pm.expect(body.error).to.eql('UNKNOWN_TYPE'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at type', () => pm.expect(body.field).to.eql('type'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"seq\": 2,\n  \"received_at\": \"2026-12-10T22:40:02+06:00\",\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"type\": \"COFFEE\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "22 Error - Night that never started",
+      "id": "1f174c53-ffd5-5a7d-8b0b-21b155b61bfb",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('error is UNKNOWN_SESSION', () => pm.expect(body.error).to.eql('UNKNOWN_SESSION'));",
+              "pm.test('has a message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "pm.test('points at session_id', () => pm.expect(body.field).to.eql('session_id'));",
+              "pm.test('answered within 8 seconds', () => pm.expect(pm.response.responseTime).to.be.below(8000));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/decide",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "decide"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"session_id\": \"S-NEVER-STARTED\",\n  \"seq\": 2,\n  \"received_at\": \"2026-12-10T22:40:02+06:00\",\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://uu404.erpbus.tech",
+      "type": "string"
+    },
+    {
+      "key": "sessionId",
+      "value": "S-PM",
+      "type": "string"
+    },
+    {
+      "key": "orderSessionId",
+      "value": "S-PM-ORDER",
+      "type": "string"
+    }
+  ]
+}
