@@ -61,7 +61,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
-		AppName:        "night-watch",
+		AppName:        "night_watch",
 		AppEnv:         "production",
 		AppDebug:       false,
 		Port:           8080,
@@ -92,14 +92,10 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		cfg.AppDebug = b
 	}
 
-	portRaw := get("PORT")
-	if portRaw == "" {
-		portRaw = get("APP_INTERNAL_PORT")
-	}
-	if portRaw != "" {
-		p, err := strconv.Atoi(portRaw)
+	if v := get("PORT"); v != "" {
+		p, err := strconv.Atoi(v)
 		if err != nil || p < 1 || p > 65535 {
-			return Config{}, fmt.Errorf("invalid PORT %q: must be an integer between 1 and 65535", portRaw)
+			return Config{}, fmt.Errorf("invalid PORT %q: must be an integer between 1 and 65535", v)
 		}
 		cfg.Port = p
 	}
@@ -138,20 +134,13 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 
 	if cfg.LLMProvider != "" {
 		switch cfg.LLMProvider {
-		case "openai":
-			if cfg.LLMBaseURL == "" {
-				cfg.LLMBaseURL = "https://api.openai.com/v1"
-			}
 		case "anthropic":
+			// anthropic-sdk-go/v2 appends /v1/messages itself, so default base URL has no /v1 suffix.
 			if cfg.LLMBaseURL == "" {
-				cfg.LLMBaseURL = "https://api.anthropic.com/v1"
-			}
-		case "gemini":
-			if cfg.LLMBaseURL == "" {
-				cfg.LLMBaseURL = "https://generativelanguage.googleapis.com/v1beta"
+				cfg.LLMBaseURL = "https://api.anthropic.com"
 			}
 		default:
-			return Config{}, fmt.Errorf("invalid LLM_PROVIDER %q: must be empty or one of openai, anthropic, gemini", cfg.LLMProvider)
+			return Config{}, fmt.Errorf("invalid LLM_PROVIDER %q: must be empty or anthropic", cfg.LLMProvider)
 		}
 
 		if cfg.LLMModel == "" {
@@ -174,7 +163,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 
 // LLMEnabled reports whether optional Stage B LLM compilation is active.
 func (c Config) LLMEnabled() bool {
-	return c.LLMProvider != "" && c.LLMAPIKey != "" && c.LLMModel != ""
+	return c.LLMProvider == "anthropic" && c.LLMAPIKey != "" && c.LLMModel != ""
 }
 
 func parseLogLevel(raw string) (slog.Level, error) {

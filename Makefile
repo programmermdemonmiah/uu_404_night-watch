@@ -5,7 +5,8 @@ endif
 APP_PORT ?= 127.0.0.1:8080
 NIGHT_FILE ?= testdata/Night_Watch_Night_0.json
 
-APP_PORT_CLEAN := $(patsubst 0.0.0.0:%,127.0.0.1:%,$(APP_PORT))
+APP_PORT_UNQUOTED := $(patsubst "%",%,$(APP_PORT))
+APP_PORT_CLEAN := $(patsubst 0.0.0.0:%,127.0.0.1:%,$(APP_PORT_UNQUOTED))
 ifeq ($(findstring :,$(APP_PORT_CLEAN)),)
     REPLAY_HOST_PORT := 127.0.0.1:$(APP_PORT_CLEAN)
 else
@@ -20,14 +21,14 @@ UID_GID := $(shell id -u):$(shell id -g)
 .PHONY: dev prod build up down test race replay
 
 dev:
-	BACKEND_DOCKERFILE=Dockerfile.dev docker compose watch
+	BACKEND_DOCKERFILE=Dockerfile.dev APP_VOLUME=.:/app docker compose up -d --build
 
 prod:
-	BACKEND_DOCKERFILE=Dockerfile.prod docker compose up -d --build
+	BACKEND_DOCKERFILE=Dockerfile.prod APP_VOLUME=/app/tmp docker compose up -d --build
 
 build:
 	docker build -f Dockerfile.prod --target test .
-	BACKEND_DOCKERFILE=Dockerfile.prod docker compose build
+	BACKEND_DOCKERFILE=Dockerfile.prod APP_VOLUME=/app/tmp docker compose build
 
 up:
 	docker compose up -d --build

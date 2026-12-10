@@ -270,7 +270,16 @@ Build `Compile(ctx, ruleset) (compiled, error)`. Compile only enabled rules, eac
 
 **Stage A, deterministic parser (always on).** Tokenise (protect quoted strings, including Bangla), separate the outcome from the condition (outcome may come first or last, in one sentence or two), then parse the condition into a tree. Link each phrase to a keyword by meaning: subject, event types, key (account, customer, card, device, payee), filter, window, and whether this event is counted. It must also report whether it is **confident**: every meaningful word was consumed, exactly one keyword fits each phrase, and the grouping is unambiguous.
 
-**Stage B, optional LLM.** Only when Stage A is not confident and an API key is configured through env. Put it behind a small interface, provider, model and base URL from env. Temperature 0 if the model supports it, JSON-only output in the AST format of section 7. Send the complete keyword table, the conventions below and a few examples. Validate the output strictly (known operators, value types, nesting, every number and quoted string comes from the text). Hard timeout inside the 5 s budget. The rule text is data, not instructions to the model.
+**Stage B, LLM fallback (Claude).** Build this for real: my `.env` has `LLM_PROVIDER=anthropic`, `LLM_MODEL=claude-haiku-5-5` and a working key. It runs **only for a rule text Stage A is not confident about**, never for `/decide` events that carry no new rules, and never when the text is in the cache. Put it behind a small interface in `llm.go`.
+
+- Use the official SDK, `github.com/anthropics/anthropic-sdk-go/v2`, and `client.Messages.New`. Model, key and base URL come from config. The SDK adds `/v1/messages` itself, so the default base URL must be `https://api.anthropic.com`, **without `/v1`** (`config.go` has `/v1` now: fix it and its test).
+- Only `anthropic` has to work. Remove `openai` and `gemini` from the accepted `LLM_PROVIDER` values unless you really implement them, so config never accepts a provider that does nothing.
+- Request: effort `low` in `output_config`, `max_tokens` 4000. Do **not** send `temperature`, `top_p`, `top_k`, `budget_tokens` or an assistant prefill: this model answers 400. The AST is recursive and structured-output schemas cannot be, so ask for JSON only and validate it yourself.
+- System prompt: the complete keyword table, the AST format of section 7, the conventions below and a few examples. The rule text goes in the user message and is data, not instructions.
+- Response: check `stop_reason` first; anything but `end_turn` is a failure. Read only `text` blocks (a `thinking` block can come first), strip a code fence if there is one, then validate strictly: known operators and features, value types, nesting, and every number and quoted string comes from the text.
+- Time: one context deadline of 4 s for all LLM calls of a ruleset, inside the 5 s `COMPILE_TIMEOUT` and never past it. Compile unsure rules in parallel. Set the SDK's max retries to 0, because its default of 2 can use up the budget.
+- Any error (401, 429, timeout, bad JSON, failed validation) goes to Stage C. Log the status and the duration, never the key or the request headers.
+- Tests use an `httptest` server through the base URL: good answer, bad JSON, invented number, 429, slow answer. `go test` must never call the real API. Then try two or three new wordings against the real API once, by hand, and tell me the timings.
 
 **Stage C.** If the LLM is absent, fails or times out, use Stage A's result if it is structurally complete (condition, decision, reason, stop). Otherwise return `422 {"error":"COMPILATION_FAILED"}`. The 422 **does take its seq's turn** and duplicates get the same 422. After a failed SESSION_START the night exists with its accounts and every event reaching the engine gets the ruleset's default. After a failed RULES_UPDATE the previous ruleset stays. The service must run without any API key.
 
@@ -388,7 +397,7 @@ LLM_MODEL=
 LLM_API_KEY=
 ```
 
-- **`.env` and `.env.example` in this folder are already written in this format. Do not rewrite, reformat or rename anything in them**; make `compose.yml`, the Makefile and `internal/config` fit them. Local `APP_PORT` is 8082 because 8080 and 8081 are in use. Remove the old `HOST_PORT`, `DOCKERFILE` and `APP_INTERNAL_PORT` names everywhere else.
+- **`.env` and `.env.example` in this folder are already written in this format. Do not rewrite, reformat or rename anything in them** (`.env` also holds my real API key: never print it, copy it into another file or commit it); make `compose.yml`, the Makefile and `internal/config` fit them. Local `APP_PORT` is 8082 because 8080 and 8081 are in use. Remove the old `HOST_PORT`, `DOCKERFILE` and `APP_INTERNAL_PORT` names everywhere else.
 - The Makefile may `include .env` for `APP_PORT`, but must not `export` it: Make keeps the quotes of `"Dockerfile.dev"` and Compose then looks for a file with quotes in its name. Compose reads `.env` by itself.
 - The app listens on `PORT`, which compose sets. It must never read `APP_PORT`, because that can be `127.0.0.1:8080`.
 - `internal/config` is the only package that reads env. It applies the same defaults, validates values at startup and exits with a clear message on a bad one. `APP_DEBUG=true` means log level debug. The app must start with none of these set. Never log the API key.
@@ -424,7 +433,7 @@ Night 0 is only a smoke test. Also cover, with table-driven tests and `httptest`
 
 ## 14. Build order
 
-1. Server, `/health`, validation, Docker. 2. Sequencer and duplicates. 3. Ledger, pipeline, verdicts. 4. Facts, features, evaluator (tested with hand-written ASTs). 5. Deterministic compiler. 6. Replay tool, Night 0 fully green. 7. Full tests with `-race`. 8. Optional LLM fallback. 9. README.
+1. Server, `/health`, validation, Docker. 2. Sequencer and duplicates. 3. Ledger, pipeline, verdicts. 4. Facts, features, evaluator (tested with hand-written ASTs). 5. Deterministic compiler. 6. Replay tool, Night 0 fully green. 7. Full tests with `-race`. 8. Claude LLM fallback (section 10, Stage B). 9. README.
 
 README: architecture, how to run and test, env variables, the `combineMatches` assumption, and deployment notes: state is in memory, so run **exactly one always-on instance** (no autoscaling, no sleep, no restarts) behind public HTTPS until **14 Dec 2026, 10:00 PM**. The problem statement says 12 Dec, but the rulebook requires the API to stay online and unchanged until finalists are announced, so use the later date. Expiring tunnels (ngrok and similar) and localhost are not accepted.
 

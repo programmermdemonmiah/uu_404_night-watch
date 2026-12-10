@@ -1,5 +1,13 @@
+# Container logs are capped so they cannot fill the disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   nightwatch:
+    logging: *default-logging
     build:
       context: .
       dockerfile: ${BACKEND_DOCKERFILE:-Dockerfile.prod}
@@ -8,22 +16,16 @@ services:
       - path: .env
         required: false
     environment:
-      PORT: ${APP_INTERNAL_PORT:-8080}
+      APP_ENV: ${APP_ENV:-production}
+      PORT: "8080"
     ports:
-      - "${APP_PORT:-127.0.0.1:8080}:${APP_INTERNAL_PORT:-8080}"
+      - "${APP_PORT:-127.0.0.1:8080}:8080"
+    volumes:
+      - ${APP_VOLUME:-/app/tmp}
     stop_grace_period: 15s
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/health | grep -q '\"ok\"'"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health | grep -q '\"ok\"'"]
       interval: 5s
       timeout: 3s
       retries: 5
       start_period: 60s
-    develop:            # used only by "docker compose watch" on my machine
-      watch:
-        - {action: sync, path: ./cmd, target: /src/cmd}
-        - {action: sync, path: ./internal, target: /src/internal}
-        - {action: sync, path: ./pkg, target: /src/pkg}
-        - {action: sync, path: ./routes, target: /src/routes}
-        - {action: rebuild, path: ./go.mod}
-        - {action: rebuild, path: ./go.sum}
-        - {action: rebuild, path: ./.air.toml}

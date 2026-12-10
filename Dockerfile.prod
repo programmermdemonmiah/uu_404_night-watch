@@ -20,9 +20,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM alpine:3.23
 RUN apk add --no-cache ca-certificates && \
     addgroup -S -g 10001 nightwatch && \
-    adduser -S -u 10001 -G nightwatch nightwatch
+    adduser -S -u 10001 -G nightwatch nightwatch && \
+    mkdir -p /app/tmp && \
+    chown -R nightwatch:nightwatch /app
 WORKDIR /app
-COPY --from=builder /out/nightwatch /app/nightwatch
-COPY --from=builder /out/replay /app/replay
+COPY --from=builder /out/nightwatch /usr/local/bin/nightwatch
+COPY --from=builder /out/replay /usr/local/bin/replay
 USER nightwatch:nightwatch
-ENTRYPOINT ["/app/nightwatch"]
+ENTRYPOINT ["/usr/local/bin/nightwatch"]
