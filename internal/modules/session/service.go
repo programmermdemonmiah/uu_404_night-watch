@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -25,7 +26,7 @@ type Recorder interface {
 	Record(e model.ProcessedEvent)
 }
 
-var panicFallbackBody = []byte(`{"error":"INTERNAL_ERROR"}`)
+var _, panicFallbackBody = apperrors.ToHTTP(apperrors.Internal())
 
 // Session manages strict seq ordering, gap timers, duplicate memoization, and ledger state for one night.
 type Session struct {
@@ -98,15 +99,20 @@ func (s *Session) ValidateAccounts(ev *model.Event) *apperrors.AppError {
 	if !ev.IsMoney() {
 		return nil
 	}
-	if ev.AccountID == nil || !s.knownAccounts[*ev.AccountID] {
-		return apperrors.New(apperrors.CodeUnknownAccount, "account_id")
+	if !s.knownAccounts[*ev.AccountID] {
+		return unknownAccount("account_id", *ev.AccountID)
 	}
 	if ev.Type == model.TypeTransfer && ev.Rail != nil && *ev.Rail == "INTERNAL" {
-		if ev.Counterparty == nil || !s.knownAccounts[ev.Counterparty.AccountID] {
-			return apperrors.New(apperrors.CodeUnknownAccount, "counterparty.account_id")
+		if !s.knownAccounts[ev.Counterparty.AccountID] {
+			return unknownAccount("counterparty.account_id", ev.Counterparty.AccountID)
 		}
 	}
 	return nil
+}
+
+func unknownAccount(field, id string) *apperrors.AppError {
+	return apperrors.NewField(apperrors.CodeUnknownAccount, field,
+		fmt.Sprintf("The account '%s' in '%s' is not one of this night's accounts.", id, field))
 }
 
 func (s *Session) handle(ev *model.Event) (int, []byte) {
@@ -135,14 +141,18 @@ func (s *Session) enqueueOrLookup(ev *model.Event, now time.Time, needsCompile b
 	// Step 7a: Check existing entries (processed, compiling, or buffered) for duplicate / PAYLOAD_MISMATCH.
 	if existing, ok := s.entries[ev.Seq]; ok {
 		if !bytes.Equal(existing.canonical, ev.CanonicalJSON) {
-			return nil, nil, http.StatusConflict, apperrors.MarshalCode(apperrors.CodePayloadMismatch)
+			status, body := apperrors.ToHTTP(apperrors.NewField(apperrors.CodePayloadMismatch, "seq",
+				fmt.Sprintf("Event %d of this night was already received with different content.", ev.Seq)))
+			return nil, nil, status, body
 		}
 		return existing, existing.done, 0, nil
 	}
 
 	// Step 7b: If not in entries and seq < nextSeq, this seq was previously given up as a gap.
 	if ev.Seq < s.nextSeq {
-		return nil, nil, http.StatusConflict, apperrors.MarshalCode(apperrors.CodeStaleSeq)
+		status, body := apperrors.ToHTTP(apperrors.NewField(apperrors.CodeStaleSeq, "seq",
+			fmt.Sprintf("Event %d came too late: the night has already moved past it.", ev.Seq)))
+		return nil, nil, status, body
 	}
 
 	ent := &entry{
@@ -180,7 +190,7 @@ func (s *Session) compileAsync(ent *entry, rs model.RulesetInput) {
 				if s.logger != nil {
 					s.logger.Error("panic recovered during ruleset compile", "session_id", s.id, "seq", ent.seq, "panic", r)
 				}
-				err = apperrors.New(apperrors.CodeCompilationFailed, "compiler panic")
+				err = apperrors.New(apperrors.CodeCompilationFailed, "The rules could not be translated.")
 			}
 		}()
 		if s.compiler != nil {
@@ -404,7 +414,8 @@ func (s *Service) Process(ev *model.Event) (int, []byte) {
 
 	sess := s.repo.Get(ev.SessionID)
 	if sess == nil {
-		return apperrors.ToHTTP(apperrors.New(apperrors.CodeUnknownSession, ev.SessionID))
+		return apperrors.ToHTTP(apperrors.NewField(apperrors.CodeUnknownSession, "session_id",
+			fmt.Sprintf("The night '%s' has not started. Send its SESSION_START first.", ev.SessionID)))
 	}
 	return sess.handle(ev)
 }

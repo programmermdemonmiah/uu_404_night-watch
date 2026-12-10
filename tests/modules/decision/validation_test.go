@@ -40,7 +40,7 @@ func TestParseAndValidate_BasicAndPrecedence(t *testing.T) {
 					t.Fatalf("expected error %s, got nil", tc.wantCode)
 				}
 				if verr.Code != tc.wantCode {
-					t.Fatalf("expected code %s, got %s (%s)", tc.wantCode, verr.Code, verr.Detail)
+					t.Fatalf("expected code %s, got %s (%s)", tc.wantCode, verr.Code, verr.Message)
 				}
 				return
 			}

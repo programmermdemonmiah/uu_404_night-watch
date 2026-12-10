@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -167,4 +168,29 @@ func countOp(leaves []*model.Leaf, op string) int {
 		}
 	}
 	return n
+}
+
+// sameRule compares two translations. The name given to an undefined fact does not matter.
+func sameRule(a, b CachedRule) bool {
+	return a.Stop == b.Stop && a.Then == b.Then && reflect.DeepEqual(unnamed(a.When), unnamed(b.When))
+}
+
+func unnamed(c model.Condition) model.Condition {
+	switch {
+	case c.Leaf != nil:
+		if strings.HasPrefix(c.Leaf.Fact, undefinedPrefix) {
+			return model.LeafCond(undefinedPrefix, c.Leaf.Op, c.Leaf.Value)
+		}
+		return c
+	case c.Not != nil:
+		return model.NotCond(unnamed(*c.Not))
+	}
+	children := make([]model.Condition, 0, len(c.All)+len(c.Any))
+	for _, ch := range append(slices.Clone(c.All), c.Any...) {
+		children = append(children, unnamed(ch))
+	}
+	if c.HasAll {
+		return model.AllCond(children...)
+	}
+	return model.AnyCond(children...)
 }

@@ -41,7 +41,7 @@ func (s *Service) Restore(saved []model.ProcessedEvent, parse ParseFunc) error {
 		if takesRules && rec.Rules == nil {
 			ent.compileErr = errSavedCompileFailure
 		}
-		if status, body := sess.applyEventSafely(ent); status != rec.Status || !bytes.Equal(body, rec.Response) {
+		if status, body := sess.applyEventSafely(ent); status != rec.Status || ent.compileErr == nil && !bytes.Equal(body, rec.Response) {
 			s.logger.Warn("restored event gives another answer than the one sent", "session_id", sess.id, "seq", rec.Seq)
 		}
 		ent.ev, ent.compiledRuleset = nil, nil

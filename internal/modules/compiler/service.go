@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
@@ -80,7 +81,10 @@ func (s *Service) Compile(ctx context.Context, rs model.RulesetInput) (*model.Co
 		if !ok {
 			var err error
 			if cr, _, err = ParseDeterministic(r.Text); err != nil {
-				return nil, apperrors.New(apperrors.CodeCompilationFailed, err.Error())
+				if s.logger != nil {
+					s.logger.Warn("rule not translated", "version", rs.Version, "rule", r.ID, "error", err)
+				}
+				return nil, apperrors.New(apperrors.CodeCompilationFailed, fmt.Sprintf("The text of rule '%s' could not be translated into a rule.", r.ID))
 			}
 			// Not cached while Claude is configured, so that the next night asks Claude again.
 			if s.llm == nil {

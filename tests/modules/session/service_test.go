@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -287,7 +288,7 @@ func TestSequencer_TwoSeparateGapsAndStaleSeq(t *testing.T) {
 
 	for _, lateSeq := range []int64{2, 4} {
 		st, body := svc.Process(makeBillPayEv("S-GAP", lateSeq, 1000, "GAS"))
-		if st != http.StatusConflict || string(body) != `{"error":"STALE_SEQ"}` {
+		if st != http.StatusConflict || !strings.HasPrefix(string(body), `{"error":"STALE_SEQ",`) {
 			t.Fatalf("late seq %d expected 409 STALE_SEQ, got %d %s", lateSeq, st, body)
 		}
 	}
@@ -354,7 +355,7 @@ func TestSequencer_SlowCompileAndDuplicates(t *testing.T) {
 	}
 
 	stMis, bodyMis := svc.Process(makeBillPayEv("S-COMP", 3, 5000, "DIFFERENT"))
-	if stMis != 409 || string(bodyMis) != `{"error":"PAYLOAD_MISMATCH"}` {
+	if stMis != 409 || !strings.HasPrefix(string(bodyMis), `{"error":"PAYLOAD_MISMATCH",`) {
 		t.Fatalf("expected 409 PAYLOAD_MISMATCH, got %d %s", stMis, bodyMis)
 	}
 }

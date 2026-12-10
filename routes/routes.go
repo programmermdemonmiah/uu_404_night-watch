@@ -1,8 +1,8 @@
 package routes
 
 import (
+	"fmt"
 	"log/slog"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
 
@@ -23,7 +23,7 @@ func NewRouter(
 	r := gin.New()
 	r.RedirectTrailingSlash = false
 	r.RedirectFixedPath = false
-	r.HandleMethodNotAllowed = false
+	r.HandleMethodNotAllowed = true
 
 	r.Use(
 		middleware.Recovery(logger),
@@ -35,8 +35,18 @@ func NewRouter(
 	r.POST("/decide", decisionHandler.Decide)
 
 	r.NoRoute(func(c *gin.Context) {
-		c.Data(http.StatusBadRequest, "application/json", apperrors.MarshalCode(apperrors.CodeMalformedJSON))
+		fail(c, apperrors.CodeNotFound, "There is nothing at this address. Use POST /decide or GET /health.")
+	})
+	r.NoMethod(func(c *gin.Context) {
+		// Gin has set the Allow header to the methods this path accepts.
+		fail(c, apperrors.CodeMethodNotAllowed, fmt.Sprintf("%s does not accept %s. Use %s.",
+			c.Request.URL.Path, c.Request.Method, c.Writer.Header().Get("Allow")))
 	})
 
 	return r
+}
+
+func fail(c *gin.Context, code apperrors.Code, message string) {
+	status, body := apperrors.ToHTTP(apperrors.New(code, message))
+	c.Data(status, "application/json", body)
 }

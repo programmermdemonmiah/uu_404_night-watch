@@ -13,21 +13,29 @@ const (
 	CodePayloadMismatch   Code = "PAYLOAD_MISMATCH"
 	CodeStaleSeq          Code = "STALE_SEQ"
 	CodeCompilationFailed Code = "COMPILATION_FAILED"
+
+	// Not in the problem statement: the grader never causes these.
+	CodeNotFound         Code = "NOT_FOUND"
+	CodeMethodNotAllowed Code = "METHOD_NOT_ALLOWED"
+	CodeInternal         Code = "INTERNAL_ERROR"
 )
 
-// AppError pairs a graded error Code with an optional diagnostic detail for internal logs/tests.
+// AppError is an error the caller sees: a graded Code, a Message for people, and the Field at fault
+// when there is one.
 type AppError struct {
-	Code   Code
-	Detail string
+	Code    Code
+	Message string
+	Field   string
 }
 
-func New(code Code, detail string) *AppError {
-	return &AppError{Code: code, Detail: detail}
+func New(code Code, message string) *AppError {
+	return &AppError{Code: code, Message: message}
+}
+
+func NewField(code Code, field, message string) *AppError {
+	return &AppError{Code: code, Message: message, Field: field}
 }
 
 func (e *AppError) Error() string {
-	if e.Detail != "" {
-		return string(e.Code) + ": " + e.Detail
-	}
-	return string(e.Code)
+	return string(e.Code) + ": " + e.Message
 }

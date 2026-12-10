@@ -10,7 +10,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -199,7 +198,7 @@ func (t *ClaudeTranslator) translateChunk(ctx context.Context, texts []string) (
 					continue
 				}
 				// A doubtful answer counts once a second request gives the same one.
-				if earlier, again := doubtful[text]; doubt(text, r) == nil || again && reflect.DeepEqual(earlier, r) {
+				if earlier, again := doubtful[text]; doubt(text, r) == nil || again && sameRule(earlier, r) {
 					got[text] = r
 				} else {
 					doubtful[text] = r

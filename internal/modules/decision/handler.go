@@ -1,8 +1,8 @@
 package decision
 
 import (
+	"fmt"
 	"io"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
 
@@ -24,7 +24,12 @@ func (h *Handler) Decide(c *gin.Context) {
 	maxBytes := middleware.MaxBodyBytesFromContext(c)
 	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBytes+1))
 	if err != nil || int64(len(raw)) > maxBytes {
-		c.Data(http.StatusBadRequest, "application/json", apperrors.MarshalCode(apperrors.CodeMalformedJSON))
+		message := "The request body could not be read completely. Send it again."
+		if err == nil {
+			message = fmt.Sprintf("The request body is too large. The limit is %d MB.", maxBytes>>20)
+		}
+		status, body := apperrors.ToHTTP(apperrors.New(apperrors.CodeMalformedJSON, message))
+		c.Data(status, "application/json", body)
 		return
 	}
 

@@ -1,37 +1,37 @@
 package decision
 
 import (
+	"fmt"
+
 	apperrors "nightwatch/internal/errors"
 	"nightwatch/internal/model"
 	"nightwatch/pkg/jsonx"
 )
 
+// validationState keeps the first missing and the first invalid field.
 type validationState struct {
-	missingDetail string
-	invalidDetail string
+	missing *apperrors.AppError
+	invalid *apperrors.AppError
 }
 
-func (v *validationState) markMissing(path string) {
-	if v.missingDetail == "" {
-		v.missingDetail = path
+func (v *validationState) markMissing(path string, isNull bool) {
+	if v.missing == nil {
+		v.missing = missingField(path, isNull)
 	}
 }
 
-func (v *validationState) markInvalid(path string) {
-	if v.invalidDetail == "" {
-		v.invalidDetail = path
+func (v *validationState) markInvalid(path, expected string, got any) {
+	if v.invalid == nil {
+		v.invalid = invalidField(path, expected, got)
 	}
 }
 
 func (v *validationState) err() *apperrors.AppError {
 	// Section 3 order: step 3 (MISSING_FIELD) always precedes step 4 (INVALID_FIELD).
-	if v.missingDetail != "" {
-		return apperrors.New(apperrors.CodeMissingField, v.missingDetail)
+	if v.missing != nil {
+		return v.missing
 	}
-	if v.invalidDetail != "" {
-		return apperrors.New(apperrors.CodeInvalidField, v.invalidDetail)
-	}
-	return nil
+	return v.invalid
 }
 
 // ParseAndValidate executes Section 3 checks 1 through 4 in strict order:
@@ -46,21 +46,21 @@ func ParseAndValidate(raw []byte) (*model.Event, *apperrors.AppError) {
 	// Step 1: MALFORMED_JSON
 	obj, err := jsonx.DecodeStrictObject(raw)
 	if err != nil {
-		return nil, apperrors.New(apperrors.CodeMalformedJSON, err.Error())
+		return nil, malformedJSON(raw, err)
 	}
 
 	// Step 2: Check "type"
 	rawType, exists := obj["type"]
 	if !exists || rawType == nil {
-		return nil, apperrors.New(apperrors.CodeMissingField, "type")
+		return nil, missingField("type", exists)
 	}
 	typeStr, ok := rawType.(string)
 	if !ok {
-		return nil, apperrors.New(apperrors.CodeInvalidField, "type")
+		return nil, invalidField("type", "a string", rawType)
 	}
 	evType, ok := ValidEventTypes[typeStr]
 	if !ok {
-		return nil, apperrors.New(apperrors.CodeUnknownType, typeStr)
+		return nil, unknownType(typeStr)
 	}
 
 	// Steps 3 & 4: Run data-driven rules from validation_rules.go across envelope + type schema.
@@ -79,15 +79,15 @@ func ParseAndValidate(raw []byte) (*model.Event, *apperrors.AppError) {
 	//  - SESSION_START whose seq != 1 is INVALID_FIELD
 	//  - received_at earlier than ts is INVALID_FIELD
 	if ev.Type == model.TypeSessionStart && ev.Seq != 1 {
-		return nil, apperrors.New(apperrors.CodeInvalidField, "seq")
+		return nil, invalidField("seq", "1 for SESSION_START", obj["seq"])
 	}
 	if ev.ReceivedAt.Before(ev.TS) {
-		return nil, apperrors.New(apperrors.CodeInvalidField, "received_at")
+		return nil, invalidField("received_at", "the same as 'ts' or later", obj["received_at"])
 	}
 
 	canon, err := CanonicalizeObject(obj)
 	if err != nil {
-		return nil, apperrors.New(apperrors.CodeMalformedJSON, err.Error())
+		return nil, malformedJSON(raw, err)
 	}
 	ev.CanonicalJSON = canon
 	return ev, nil
@@ -108,12 +108,12 @@ func checkRules(obj map[string]any, rules []FieldRule, prefix string, vs *valida
 				continue
 			}
 			if _, ok := raw.(string); !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldRequiredKeyNullableDate:
 			if !exists {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			if raw == nil {
@@ -121,115 +121,112 @@ func checkRules(obj map[string]any, rules []FieldRule, prefix string, vs *valida
 			}
 			s, ok := raw.(string)
 			if !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 				continue
 			}
 			if _, err := jsonx.ParseDhakaDate(s); err != nil {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldString:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			if _, ok := raw.(string); !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldEnum:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			s, ok := raw.(string)
 			if !ok || !r.Enums[s] {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldTimestamp:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			s, ok := raw.(string)
 			if !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 				continue
 			}
 			if _, err := jsonx.ParseDhakaTimestamp(s); err != nil {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldBool:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			if _, ok := raw.(bool); !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldIntAny:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			if _, ok := jsonx.ParseStrictInt64(raw); !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldIntMin0:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			if n, ok := jsonx.ParseStrictInt64(raw); !ok || n < 0 {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldIntMin1:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			if n, ok := jsonx.ParseStrictInt64(raw); !ok || n < 1 {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 			}
 
 		case FieldObject:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			m, ok := raw.(map[string]any)
 			if !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 				continue
 			}
 			checkRules(m, r.Children, path, vs)
 
 		case FieldArray:
 			if !exists || raw == nil {
-				vs.markMissing(path)
+				vs.markMissing(path, exists)
 				continue
 			}
 			arr, ok := raw.([]any)
 			if !ok {
-				vs.markInvalid(path)
+				vs.markInvalid(path, r.expected(), raw)
 				continue
 			}
-			for _, elem := range arr {
-				if elem == nil {
-					vs.markInvalid(path + "[]")
-					continue
-				}
+			for i, elem := range arr {
+				item := fmt.Sprintf("%s[%d]", path, i)
 				m, ok := elem.(map[string]any)
 				if !ok {
-					vs.markInvalid(path + "[]")
+					vs.markInvalid(item, "an object", elem)
 					continue
 				}
-				checkRules(m, r.Children, path+"[]", vs)
+				checkRules(m, r.Children, item, vs)
 			}
 		}
 	}

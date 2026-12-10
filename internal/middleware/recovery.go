@@ -2,12 +2,11 @@ package middleware
 
 import (
 	"log/slog"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
-)
 
-var panicJSONBody = []byte(`{"error":"INTERNAL_ERROR"}`)
+	apperrors "nightwatch/internal/errors"
+)
 
 // Recovery catches unexpected panics in HTTP handlers and always writes a valid JSON body,
 // never an HTML page or empty response.
@@ -23,7 +22,8 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 					)
 				}
 				if !c.Writer.Written() {
-					c.Data(http.StatusInternalServerError, "application/json", panicJSONBody)
+					status, body := apperrors.ToHTTP(apperrors.Internal())
+					c.Data(status, "application/json", body)
 				}
 				c.Abort()
 			}

@@ -2,6 +2,7 @@ package bank
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -12,8 +13,6 @@ import (
 	"nightwatch/internal/modules/fact"
 	"nightwatch/internal/modules/rule"
 )
-
-var compilationFailedBytes = apperrors.MarshalCode(apperrors.CodeCompilationFailed)
 
 // Service executes the 7-step Night Watch decision pipeline against a session's Ledger.
 type Service struct {
@@ -28,6 +27,15 @@ func NewService(factSvc *fact.Service, ruleSvc *rule.Service) *Service {
 	}
 }
 
+// compilationFailed is always a 422, whatever went wrong, with the compiler's own message if it has one.
+func compilationFailed(err error) (int, []byte) {
+	var appErr *apperrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != apperrors.CodeCompilationFailed {
+		appErr = apperrors.New(apperrors.CodeCompilationFailed, "The rules could not be translated.")
+	}
+	return apperrors.ToHTTP(appErr)
+}
+
 // Apply processes one validated event in strict seq order and returns (statusCode, jsonBytes).
 func (s *Service) Apply(l *Ledger, ev *model.Event, compiledRuleset *model.CompiledRuleset, compileErr error) (int, []byte) {
 	switch ev.Type {
@@ -36,7 +44,7 @@ func (s *Service) Apply(l *Ledger, ev *model.Event, compiledRuleset *model.Compi
 			l.LiveRuleset = nil
 			l.FallbackDefault = ev.Config.Rules.Default
 			l.History = append(l.History, ev)
-			return http.StatusUnprocessableEntity, compilationFailedBytes
+			return compilationFailed(compileErr)
 		}
 		l.LiveRuleset = compiledRuleset
 		l.History = append(l.History, ev)
@@ -46,7 +54,7 @@ func (s *Service) Apply(l *Ledger, ev *model.Event, compiledRuleset *model.Compi
 		if compileErr != nil {
 			// Previous ruleset stays in force; event still takes its seq's turn with 422.
 			l.History = append(l.History, ev)
-			return http.StatusUnprocessableEntity, compilationFailedBytes
+			return compilationFailed(compileErr)
 		}
 		l.LiveRuleset = compiledRuleset
 		l.History = append(l.History, ev)
