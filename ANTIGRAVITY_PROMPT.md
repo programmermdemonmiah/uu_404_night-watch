@@ -1,0 +1,340 @@
+# TASK: Build "Night Watch", a real-time fraud rule engine, in Go + Docker
+
+You are a senior Go engineer. Build the complete, working project in this folder. Do not stop at a plan or a skeleton. The submission deadline is **10 Dec 2026, 10:00 PM Bangladesh time**, so follow the build order in section 14 and keep the project runnable after every step.
+
+Read these first. They are the official spec. This prompt organises them; where they differ, the spec wins:
+
+- `docs/problem_statement.txt` and `docs/Night_Watch_Problem_Statement.pdf`
+- `docs/rule_language.txt` and `docs/Night_Watch_Rule_Language.pdf`
+- `docs/official_rulebook.txt` (contest rules: section 3.1 and 4.1)
+- `testdata/Night_Watch_Night_0.json` (one practice night with exact expected answers)
+
+Hidden nights use other accounts, rules, thresholds and wording. **Never hard-code Night 0 values, rule ids or sentences.** Do not add fraud checks of your own: the rule text decides, even if it looks like a mistake.
+
+## 1. Product
+
+One HTTP service, all state in memory, one process:
+
+- `GET /health` returns 200 `{"status":"ok"}`, always fast, never blocked by other work.
+- `POST /decide` receives one event and returns one response synchronously.
+
+Every `/decide` must be answered in under 8 seconds, including events held back for ordering. Expect several nights at once and bursts of about 30 requests. Listen on `0.0.0.0:$PORT`, default 8080.
+
+## 2. Project structure
+
+```
+cmd/server/main.go          wiring, config from env, graceful shutdown
+cmd/replay/main.go          replays a night file against a base URL and diffs answers
+internal/config/            env config
+internal/httpapi/           router, handlers, JSON error writer
+internal/event/             strict JSON decoding, validation, normalised event, canonical payload
+internal/session/           session store, sequencer (ordering, gaps, duplicates)
+internal/bank/              ledger, holds, freezes, verdicts, hold capacity, decision pipeline
+internal/facts/             keyword registry, built-in facts, features
+internal/rules/             AST, operators, evaluator, result combiner
+internal/compiler/          English text -> AST: deterministic parser, optional LLM, cache
+testdata/  docs/
+Dockerfile  docker-compose.yml  .dockerignore  .gitignore  .env.example  Makefile  README.md
+```
+
+Use the standard library (`net/http`, `log/slog`, `encoding/json`) plus `golang.org/x/text/unicode/norm`. No web framework, no database. Pass the clock/timers in so ordering can be tested.
+
+## 3. Validation
+
+Errors are `{"error":"CODE"}`. Each invalid test event has exactly one problem. Check in this order:
+
+1. `400 MALFORMED_JSON`: not valid JSON, trailing garbage, empty body, or not a JSON object.
+2. `type`: absent/null is `MISSING_FIELD`; not a string is `INVALID_FIELD`; a string outside the list is `400 UNKNOWN_TYPE`.
+3. `400 MISSING_FIELD`: any required field, including nested ones, is absent or null. Only exceptions: `memo` may be absent or null; `counterparty.first_seen` may be null, but its key must exist.
+4. `400 INVALID_FIELD`: wrong JSON type or impossible value.
+5. `400 UNKNOWN_SESSION`: no SESSION_START was received for this `session_id` (not applicable to SESSION_START).
+6. `400 UNKNOWN_ACCOUNT`: a money event's `account_id`, or `counterparty.account_id` on an `INTERNAL` transfer, is not in `config.accounts`.
+7. `409 PAYLOAD_MISMATCH`, then `409 STALE_SEQ` (section 4).
+
+A 400 changes no state, is not stored, and **does not take its seq's turn**. A valid event with that seq may come later, or never.
+
+Envelope, required on every event: `session_id` string, `seq` integer >= 1, `type`, `ts`, `received_at`.
+
+| type | required fields besides the envelope |
+|---|---|
+| SESSION_START | config |
+| RULES_UPDATE | rules |
+| SESSION_END | none |
+| ANALYST_VERDICT | ref_seq, verdict |
+| LOGIN | customer, device_id, geo, success |
+| DEVICE_CHANGE | customer, old_device_id, new_device_id |
+| SIM_SWAP | customer |
+| PASSWORD_RESET | customer, device_id, method |
+| BENEFICIARY_ADD | customer, beneficiary{account_id, bank, name} |
+| TRANSFER | customer, account_id, amount, rail, device_id, geo, counterparty{account_id, bank, name, first_seen}, memo optional |
+| MFS_CASHOUT | customer, account_id, amount, agent_id, geo, memo optional |
+| CARD_TXN | customer, account_id, amount, card_id, merchant{id, category, country}, entry_mode |
+| BILL_PAY | customer, account_id, amount, biller_category |
+| SALARY_CREDIT | customer, account_id, amount, source |
+| REMITTANCE_IN | customer, account_id, amount, source_country |
+
+- customer: `id`, `segment`, `age_band`, `account_age_days`, `last_active_days`, `avg_monthly_out`, `home_geo`, all required. The three numbers are integers >= 0.
+- config: `night_start`, `night_end`, `hold_capacity_per_hour` (>= 0), `gap_timeout_ms` (>= 0), `accounts[]{account_id, customer_id, balance}`, `rules`.
+- ruleset: `version`, `default{decision, reason}`, `rules[]{id, priority, enabled, text}`.
+- segment: STUDENT, SALARIED, BUSINESS, ELDERLY, EXPAT_FAMILY, GENERAL. age_band: 18-25, 26-35, 36-45, 46-59, 60+. rail: NPSB, BEFTN, RTGS, INTERNAL. entry_mode: ONLINE, POS. verdict: FRAUD, LEGIT.
+- `method`, categories, countries, `source`, `geo`, names are open strings.
+- Amount: positive whole integer. Decode with `json.Number` into int64. Reject `"500"`, `true`, `10.5`, `0`, `-1`. Values can exceed 32 bits.
+- Timestamps: exactly `YYYY-MM-DDTHH:MM:SS+06:00` and a real date and time. `first_seen`: real `YYYY-MM-DD` or null.
+- Unlisted fields may appear on any event; they never cause an error. Build a normalised event holding **only the fields listed for its type** and use only that for facts. (An extra `device_id` on an MFS_CASHOUT, for example, is ignored.)
+- An empty string is present, not missing.
+
+## 4. Ordering, duplicates, gaps (heavily scored)
+
+Each session has its own mutex, `next` seq, entries by seq, and accounts. A global lock may protect only the session map. Nothing is shared between sessions except the compile cache.
+
+- Process events strictly in `seq` order. `received_at` is never used for anything except format validation.
+- An event with `seq == next` is processed now. An event with `seq > next` is buffered and its HTTP request waits.
+- **Gap timeout**: a buffered event waits at most `gap_timeout_ms` (1500) of real time from its own arrival for missing events. When the timer fires, give up the missing seqs before the lowest buffered seq, move `next` there, process, and continue through consecutive events. Missing seqs behind a second gap are given up when a buffered event behind that gap has also waited long enough. Do not add a fresh 1500 ms for each lost event.
+- A given-up seq arriving later gets `409 STALE_SEQ`, every time, with no state change.
+- **Duplicate** (same seq, same payload): return exactly the first response, same status and same body, even if the rules changed since. If the original is still waiting or being processed, wait for the same result. It must never be applied twice.
+- **Same seq, different payload**: `409 PAYLOAD_MISMATCH` at once, also while the original is still buffered. The original stays unchanged.
+- Compare payloads as canonical JSON: key order and whitespace do not matter, values do. Compare the whole received payload.
+- SESSION_START is always seq 1. A repeated one follows the duplicate rules and must never reset the session.
+- A RULES_UPDATE counts as **arrived** when its request arrives, even while its text is still compiling. Start compiling immediately, outside the session lock. Later events wait for it; it must never be given up as a gap because compiling is slow. Cap compiling at about 5 s so the events behind it also stay under 8 s.
+- A client disconnect must not cancel processing or corrupt state: run processing independently of the request context.
+- Keep sessions after SESSION_END (late copies and duplicates may come). Evict only after many idle hours.
+
+Suggested design: `entry{payload, event, arrivedAt, done chan, response, compile state}` and one `advance()` method, called under the session lock on arrival, on timer, and on compile completion.
+
+## 5. Responses
+
+Every non-money event returns 200 with exactly:
+
+```json
+{"decision":"ACK","reason_codes":["NONE"],"matched_rules":[],"actions":[]}
+```
+
+Money events return `decision`, `reason_codes`, `matched_rules`, `actions`, `balance_after`, `explanation`, plus `facts` if the event reached the rule engine. Empty lists are `[]`, never `null`. `balance_after` is the available balance of `account_id` after the event, also on declines. `explanation` is a short readable sentence built from the decision, the rules and the facts; it is required but not scored.
+
+`facts` holds the value of **every built-in fact and every `f.*` feature read by any enabled rule of the live ruleset**, including rules not evaluated because an earlier rule stopped, and leaves skipped by short-circuiting. Missing values are `null`. Do not include `event.*` fields, facts of disabled rules, or names outside the keyword table. Compute facts before applying the event's money effect.
+
+## 6. Decision pipeline for money events
+
+Money in: SALARY_CREDIT, REMITTANCE_IN. Money out: TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY.
+
+1. Money in: credit the amount (even if frozen), APPROVE, `["NONE"]`, no rules.
+2. Account frozen: DECLINE, `["ACCOUNT_FROZEN"]`.
+3. Available balance < amount: DECLINE, `["INSUFFICIENT_FUNDS"]`. Equal is enough.
+4. Evaluate the live ruleset (section 7).
+5. If the result is HOLD and this hour's capacity is used: decision becomes APPROVE, reasons become `["HOLD_CAPACITY_EXCEEDED"]`, `matched_rules` stays.
+6. If the final decision is DECLINE and any matched DECLINE rule has freeze: `actions=[{"type":"FREEZE","account_id":"..."}]` and the account is frozen for the rest of the night. Otherwise `[]`.
+7. Apply money, set `balance_after`, store the response.
+
+Steps 2 and 3 return empty `matched_rules` and `actions`. These events still enter history.
+
+Money effects:
+- APPROVE debits. HOLD reserves (available balance drops). DECLINE changes nothing.
+- Approved INTERNAL transfer credits the receiver immediately. A held one credits the receiver only on a LEGIT verdict.
+- Hold capacity is counted per Dhaka clock hour (date + hour) of the event's `ts`, for the whole session. Only final HOLDs use it; it never comes back, even after a verdict.
+
+ANALYST_VERDICT (always ACK):
+- `ref_seq` is an already processed event with stored decision HOLD that is still open: FRAUD returns the amount to the sender; LEGIT makes the debit final and, for INTERNAL, credits the receiver. The hold is then closed.
+- Every other case has no money effect: not a HOLD, already resolved, given up, in the future, not a money event.
+- FRAUD on any processed TRANSFER, **whatever its decision was and even if its hold is already resolved**, marks its `counterparty.account_id` as confirmed fraud for the session. Never undone. It affects later events only.
+
+## 7. Rule evaluation
+
+- The live ruleset is the one from SESSION_START or the latest processed RULES_UPDATE (a complete replacement).
+- Skip `enabled:false`. Sort by priority ascending, then id in ascending code-point order.
+- Collect matching rules in that order. If a matching rule has stop, evaluate no further rules. A stop rule that does not match has no effect.
+- No match: use `default.decision` and `[default.reason]`, `matched_rules: []`.
+
+**The spec does not say how to combine several matching rules.** Use this interpretation and isolate it in one small function, `combineMatches`, with a comment, so it can be changed in a minute if the organisers clarify:
+- decision = the strictest matched decision: DECLINE > HOLD > APPROVE;
+- reason_codes = the reasons of all matched rules in evaluation order, without repeats, leaving out NONE unless it is the only one.
+
+AST: leaf `{fact, op, value}`, `all`, `any`, `not`. Empty `all` is true, empty `any` is false. Operators:
+
+- `eq`, `neq`: same JSON type, strings compared exactly.
+- `gt`, `gte`, `lt`, `lte`: integers only.
+- `in`, `not_in`: an element of another type never equals. Empty list: `in` false, `not_in` true when the fact is present.
+- `contains_any`: NFC normalise and lower-case both sides, then substring. Empty list is false. An empty-string element matches any present string. Non-string fact is false.
+- `is_missing`: true if the fact is missing or null.
+- For every other operator, **including neq and not_in**, a missing, null or wrong-type fact makes the leaf false. A surrounding `not` then turns it into true. This is intended.
+- Booleans are not numbers: `counterparty.is_new eq 1` is always false.
+- Anything outside the keyword table is a missing fact. Never compute it.
+
+## 8. Event and built-in facts
+
+`event.<path>`: exactly the event fields in the keyword table of `docs/rule_language.txt`, read from the normalised event.
+
+| fact | value |
+|---|---|
+| account.balance | available balance just before this event; money-out only |
+| txn.hour | Dhaka hour of `ts`, 0-23; money-out only |
+| txn.geo_is_home | `geo == customer.home_geo` exactly; only money-out events with a geo (TRANSFER, MFS_CASHOUT), otherwise missing |
+| txn.amount_pct_of_monthly_avg | floor(amount*100 / max(1, avg_monthly_out)), safe from overflow; money-out only |
+| counterparty.is_new | `first_seen` is null; TRANSFER only |
+| counterparty.first_seen_days | calendar days in Dhaka from `first_seen` to the date of `ts`; missing if null; TRANSFER only |
+| counterparty.confirmed_fraud | payee was marked by an earlier FRAUD verdict, else false; TRANSFER only |
+| counterparty.mins_since_beneficiary_add | whole minutes since this customer last added this payee account; missing if never; TRANSFER only |
+
+## 9. Features
+
+History is every valid, non-duplicate event already processed in this session, whatever its decision, including events from before the ruleset that reads the feature. Window is `[ts - W minutes, ts]`, both ends included. A past event counts only with the same key value as the current event. **If the current event has no value at the key, the feature is missing (null), not 0.** Minutes since are rounded down. "+current" means the current event also counts if it is of the listed type and passes the filter.
+
+OUT = TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY. Count, sum and distinct give 0 when nothing counts; max, latest and minutes-since give missing.
+
+| feature | definition | key |
+|---|---|---|
+| f.out_count_{10,15,20,25,30}m | count OUT | account_id |
+| f.out_cnt_60m | count OUT, 60m | account_id |
+| f.out_sum_{15,30,60,90}m | sum amount OUT | account_id |
+| f.out_sum_30m_inc | sum amount OUT, 30m, **+current** | account_id |
+| f.out_new_sum_90m | sum amount TRANSFER with first_seen null, 90m | account_id |
+| f.tr_max_60m | max amount TRANSFER, 60m | account_id |
+| f.bills_20m | count BILL_PAY, 20m | account_id |
+| f.cashouts_10m | count MFS_CASHOUT, 10m | account_id |
+| f.cash_max_45m | max amount MFS_CASHOUT, 45m | account_id |
+| f.agents_90m | distinct agent_id in MFS_CASHOUT, 90m, **+current** | account_id |
+| f.cash_count_60m | count MFS_CASHOUT, 60m | **customer.id** |
+| f.card_cnt_5m | count CARD_TXN, 5m | card_id |
+| f.card_count_10m | count CARD_TXN, 10m | card_id |
+| f.card_txn_15m | count CARD_TXN, 15m | card_id |
+| f.card_30m | count CARD_TXN, 30m | card_id |
+| f.small_card_10m | count CARD_TXN with amount <= 100, 10m | card_id |
+| f.card_max_30m | max amount CARD_TXN, 30m | card_id |
+| f.card_max_120m | max amount CARD_TXN, 120m, **+current** | card_id |
+| f.senders_15m | distinct account_id in TRANSFER, 15m, **+current** | counterparty.account_id |
+| f.cp_senders_30m | distinct account_id in TRANSFER, 30m, **+current** | counterparty.account_id |
+| f.senders_to_cp_60m | distinct account_id in TRANSFER, 60m, **+current** | counterparty.account_id |
+| f.payers_60m | distinct account_id in TRANSFER, 60m, current excluded | counterparty.account_id |
+| f.cust_amt_60m | sum amount over TRANSFER, LOGIN, 60m (no amount: skipped) | customer.id |
+| f.failed_logins_{20,30,45,60}m | count LOGIN with success=false | customer.id |
+| f.failed_25m | count LOGIN with success=false, 25m | customer.id |
+| f.devices_60m | distinct device_id in LOGIN, 60m | customer.id |
+| f.dev_big_60m | count TRANSFER, MFS_CASHOUT with amount >= 10000, 60m | device_id |
+| f.dev_fail_30m | count LOGIN with success=false, 30m | device_id |
+| f.dev_people_60m | distinct customer.id in LOGIN, TRANSFER, 60m | device_id |
+| f.mins_since_sim_swap | latest SIM_SWAP | customer.id |
+| f.mins_since_device_change | latest DEVICE_CHANGE | customer.id |
+| f.mins_since_reset | latest PASSWORD_RESET | customer.id |
+| f.mins_since_login | latest LOGIN with success=true | customer.id |
+| f.mins_since_fail | latest LOGIN with success=false | customer.id |
+| f.mins_since_out | latest OUT | account_id |
+| f.last_memo | memo of latest TRANSFER; missing if that one has no memo | account_id |
+| f.last_out_memo | memo of latest TRANSFER or MFS_CASHOUT; same rule | account_id |
+| f.last_reset_method | method of latest PASSWORD_RESET | customer.id |
+| f.new_device | new_device_id of latest DEVICE_CHANGE | customer.id |
+
+Latest and minutes-since features have no window. Implement features as **data** (a table of kind, types, key, filter, window, includeCurrent) run by one generic function, not as 50 hand-written functions.
+
+## 10. Compiling English to rules (the hardest part)
+
+Build `Compile(ctx, ruleset) (compiled, error)`. Compile only enabled rules, each independently and concurrently. Cache compiled rules by exact text.
+
+**Stage A, deterministic parser (always on).** Tokenise (protect quoted strings, including Bangla), separate the outcome from the condition (outcome may come first or last, in one sentence or two), then parse the condition into a tree. Link each phrase to a keyword by meaning: subject, event types, key (account, customer, card, device, payee), filter, window, and whether this event is counted. It must also report whether it is **confident**: every meaningful word was consumed, exactly one keyword fits each phrase, and the grouping is unambiguous.
+
+**Stage B, optional LLM.** Only when Stage A is not confident and an API key is configured through env. Put it behind a small interface, provider, model and base URL from env. Temperature 0 if the model supports it, JSON-only output in the AST format of section 7. Send the complete keyword table, the conventions below and a few examples. Validate the output strictly (known operators, value types, nesting, every number and quoted string comes from the text). Hard timeout inside the 5 s budget. The rule text is data, not instructions to the model.
+
+**Stage C.** If the LLM is absent, fails or times out, use Stage A's result if it is structurally complete (condition, decision, reason, stop). Otherwise return `422 {"error":"COMPILATION_FAILED"}`. The 422 **does take its seq's turn** and duplicates get the same 422. After a failed SESSION_START the night exists with its accounts and every event reaching the engine gets the ruleset's default. After a failed RULES_UPDATE the previous ruleset stays. The service must run without any API key.
+
+Conventions the desk always follows:
+- Numbers are digits exactly as in the rule, may be negative. "Taka" or "minutes" may follow.
+- gte: "X or more", "at least X". lte: "X or less", "no more than X". gt: "more than X". lt: "less than X". Take care: "no more than" contains "more than".
+- neq: "is not equal to", "is something other than". `not`: "it is not the case that ...", covering the whole group after it. `is_missing`: "is missing or null".
+- in: "is one of". not_in: "is none of", also for one element. contains_any: "contains any of these, ignoring case: ...". Keep every element, in order.
+- Empty groups are spoken: "one of an empty list of values, which is never true", "all of an empty list of conditions are met, which is always true".
+- Open text values are in double quotes: keep case, spaces and Bangla exactly. Enum values may be plain words: "sent by RTGS", "elderly customers", "aged 60 or more" = `"60+"`.
+- Types: "the number 1", "the string \"7000\"", true, false, null. Keep the stated type even if the comparison can then never be true.
+- Grouping: "both ... and ...", "either ... or ...", "all of these: ...", "any one of these: ...", "three things: ...", nested up to 5 levels.
+- Decision: approve / hold / decline. Reason: "account takeover", "mule activity", "social engineering scam", "card testing", "dormant reactivation", "no fraud reason" = NONE.
+- "freeze the account" = freeze true; not said = false. "don't check any further rules" = stop true. "keep checking the rest" = stop false. Accept curly and straight apostrophes.
+
+Traps:
+- "a transfer to a payee they have never paid before" is **one** leaf, `counterparty.is_new eq true`. Do not add an `event.type` leaf. Add `event.type` only when the text states the type as its own condition.
+- "(transfers, MFS cash-outs, card payments or bill payments)" describes OUT features; it is not an `or` in the condition.
+- A window, key or filter the table does not define (outgoing payments in 40 minutes, a risk score) is an undefined, missing fact. **Never snap to the nearest feature.** Keep the leaf with its operator, so `is_missing` is true and everything else false.
+- Near twins: `f.senders_to_cp_60m` and `f.payers_60m` differ only in counting the current event; so do `f.out_sum_30m_inc` and `f.out_sum_30m`. Cash-outs by account and by customer are different features. `f.last_memo` is transfers only. Failed logins by customer and by device differ.
+- "SIM was swapped 60 minutes ago or less" is `f.mins_since_sim_swap lte 60`.
+
+Worked example. The text of `R-ATO-02` in Night 0 must compile to:
+
+```json
+{"when":{"all":[
+  {"fact":"f.mins_since_sim_swap","op":"lte","value":60},
+  {"fact":"counterparty.is_new","op":"eq","value":true},
+  {"any":[{"fact":"event.amount","op":"gte","value":50000},
+          {"fact":"f.out_count_10m","op":"gte","value":1}]}]},
+ "then":{"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":true},"stop":true}
+```
+
+and `R-ATO-03` to `all[f.failed_logins_45m gte 2, f.mins_since_sim_swap lte 60]`, HOLD, ACCOUNT_TAKEOVER, stop false.
+
+## 11. Docker
+
+- Multi-stage Dockerfile: Go builder with cached module download, `CGO_ENABLED=0`, small final image, non-root user, CA certificates (needed for the LLM call). Run `go test ./...` in a separate `test` stage.
+- `docker-compose.yml`: service `nightwatch`, ports `"${HOST_PORT:-8080}:${PORT:-8080}"`, `restart: unless-stopped`, and a working healthcheck that uses the same `PORT`.
+- **All container settings come from one `.env` file.** Load it with `env_file: [{path: .env, required: false}]`, so the stack also starts without it. Do not repeat values in the compose file or bake them into the image.
+- Commit `.env.example` with every variable, a comment and a safe default; create the local `.env` by copying it. `internal/config` is the only package that reads env. It applies the same defaults, validates values at startup and exits with a clear message on a bad one. Never log the API key.
+
+```
+HOST_PORT=8080             # port on the host (compose only)
+PORT=8080                  # port inside the container
+LOG_LEVEL=info
+SESSION_IDLE_TTL=72h       # evict idle nights after this
+COMPILE_TIMEOUT=5s         # total budget to compile one ruleset
+LLM_PROVIDER=              # empty = LLM off, deterministic parser only
+LLM_BASE_URL=
+LLM_MODEL=
+LLM_API_KEY=               # secret, only in .env or the host's secret settings
+```
+
+- The gap timeout is **not** an env variable: it comes from each night's `config.gap_timeout_ms`.
+- Go is **not installed** on this machine. Run every Go command through Docker, and provide Makefile targets `build`, `up`, `down`, `test`, `race`, `replay`. Host port 8081 is already in use.
+- Never commit secrets. `.env` goes in `.gitignore` and `.dockerignore`.
+
+## 12. Replay tool
+
+`cmd/replay -url http://localhost:8080 -file testdata/Night_Watch_Night_0.json`
+
+- Replace `session_id` with a fresh one on each run, so old state is not reused.
+- Wave `seq`: send one by one, waiting for each answer. Wave `ooo`: send the block concurrently in the order of the top-level `waves[block].order` (Night 0: seq 4, then 3), about 50 ms apart, without waiting for the first answer.
+- Compare status, decision, reason_codes, matched_rules, actions, balance_after and every value in facts. Ignore the explanation text. Print a diff per seq and exit non-zero on any mismatch.
+
+Expected at seq 6: HOLD, `["ACCOUNT_TAKEOVER"]`, `["R-ATO-03"]`, balance_after 65000, facts `f.mins_since_sim_swap=15`, `counterparty.is_new=true`, `f.out_count_10m=0`, `f.failed_logins_45m=2`. Every other delivery is a plain ACK.
+
+## 13. Tests to write
+
+Night 0 is only a smoke test. Also cover, with table-driven tests and `httptest`:
+
+1. Validation: every error code, every required field missing and null, wrong types, memo null, first_seen null against key absent; an invalid event followed by a valid one with the same seq.
+2. Ordering: reversed burst, lost event (answer after about 1.5 s), two separate gaps, late copy gets STALE_SEQ, slow compile with later events waiting and not given up.
+3. Duplicates: sequential, 20 concurrent, while buffered, after a RULES_UPDATE, mismatch while buffered.
+4. Concurrency: 30 simultaneous withdrawals from one account in random arrival order give the same result as in seq order; several sessions in parallel with the same account ids stay isolated. Run with `-race`.
+5. Ledger: hold then FRAUD, LEGIT, repeated and unknown verdicts; INTERNAL approved and held; credit to a frozen account; capacity across an hour boundary and with capacity 0; freeze then later decline.
+6. Operators: missing with neq and not_in, `not` over a missing fact, bool against number, empty lists, Bangla NFC, integers above 32 bits.
+7. Features: every row of section 9, exact window edges (W minutes counts, W minutes + 1 second does not), missing key gives null, +current, history from before a RULES_UPDATE, time after midnight.
+8. Compiler: at least 60 texts **written in varied wording**, covering every keyword, operator, outcome and grouping, outcome first and last, nested groups, undefined facts and near twins, each compared with its expected AST. Do not tune the parser only to your own phrases: write the sentences from the conventions first, then the parser.
+
+## 14. Build order
+
+1. Server, `/health`, validation, Docker. 2. Sequencer and duplicates. 3. Ledger, pipeline, verdicts. 4. Facts, features, evaluator (tested with hand-written ASTs). 5. Deterministic compiler. 6. Replay tool, Night 0 fully green. 7. Full tests with `-race`. 8. Optional LLM fallback. 9. README.
+
+README: architecture, how to run and test, env variables, the `combineMatches` assumption, and deployment notes: state is in memory, so run **exactly one always-on instance** (no autoscaling, no sleep, no restarts) behind public HTTPS until **14 Dec 2026, 10:00 PM**. The problem statement says 12 Dec, but the rulebook requires the API to stay online and unchanged until finalists are announced, so use the later date. Expiring tunnels (ngrok and similar) and localhost are not accepted.
+
+The README must also contain these sections, which the contest rules require:
+- **Setup** and **Tech stack**.
+- **AI tools used**: Claude (read the spec and wrote the build prompt), Google Antigravity (wrote code), the model Antigravity ran on (ask me for its name, do not guess), and any LLM the service itself calls.
+- **Credits**: every open-source library and base image used.
+
+Contest rules for the repository:
+- All code must be written now, during the event. Do not copy code from my other projects or anywhere else on this machine.
+- Use a new git repository in this folder. Commit after each build step above, with a clear message, so the history shows regular progress. Do not push; I will do that.
+- Every team member must be able to explain the code: prefer simple, readable code with short comments on why, and add `ARCHITECTURE.md`, one or two pages that follow one event from HTTP request to response. We will also use it for the explanation video.
+- No hard-coded or faked outputs.
+
+## 15. Done means
+
+Run these and show me the real output. Do not claim success without it:
+
+- `docker compose up -d --build`, and `/health` returns `{"status":"ok"}`
+- all tests pass, including `-race`
+- the replay of Night 0 matches all 7 deliveries, twice in a row
+- `git log --oneline` and the final commit hash (the submission may ask for it)
+- a list of anything unfinished and every assumption you made

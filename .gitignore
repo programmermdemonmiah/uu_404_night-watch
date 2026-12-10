@@ -1,0 +1,20 @@
+# Local env and secrets
+.env
+.env.*
+!.env.example
+
+# Binaries and build artifacts
+/nightwatch
+/replay
+/bin/
+*.exe
+*.out
+*.test
+coverage.txt
+coverage.html
+
+# OS / IDE files
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,15 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+bin/
+nightwatch
+replay
+*.test
+*.out
+coverage.*
+docs/*.pdf
+README.md
+.idea
+.vscode
