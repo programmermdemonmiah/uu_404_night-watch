@@ -35,6 +35,10 @@ func main() {
 
 	container.SessionService.StartEvictor(ctx, 15*time.Minute)
 
+	restoreCtx, cancelRestore := context.WithTimeout(ctx, 10*time.Second)
+	container.StartArchive(restoreCtx)
+	cancelRestore()
+
 	addr := fmt.Sprintf("0.0.0.0:%d", cfg.Port)
 	srv := &http.Server{
 		Addr:              addr,
@@ -67,6 +71,11 @@ func main() {
 		if err := srv.Shutdown(shutCtx); err != nil {
 			logger.Error("graceful shutdown failed", "error", err)
 			os.Exit(1)
+		}
+		if container.ArchiveService != nil {
+			if err := container.ArchiveService.Close(shutCtx); err != nil {
+				logger.Error("some events were not saved", "error", err)
+			}
 		}
 	}
 }

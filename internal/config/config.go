@@ -21,13 +21,22 @@ type Config struct {
 	SessionIdleTTL time.Duration
 	CompileTimeout time.Duration
 
+	// DBConnection is "postgres", or empty to keep nights in memory only.
+	DBConnection string
+	DBHost       string
+	DBPort       int
+	DBName       string
+	DBUser       string
+	DBPassword   string
+	DBSSLMode    string
+
 	LLMProvider string
 	LLMBaseURL  string
 	LLMModel    string
 	LLMAPIKey   string
 }
 
-// LogValue implements slog.LogValuer so LLMAPIKey is never written to logs.
+// LogValue implements slog.LogValuer so DBPassword and LLMAPIKey are never written to logs.
 func (c Config) LogValue() slog.Value {
 	hasKey := c.LLMAPIKey != ""
 	return slog.GroupValue(
@@ -38,6 +47,9 @@ func (c Config) LogValue() slog.Value {
 		slog.String("log_level", c.LogLevel.String()),
 		slog.Duration("session_idle_ttl", c.SessionIdleTTL),
 		slog.Duration("compile_timeout", c.CompileTimeout),
+		slog.String("db_connection", c.DBConnection),
+		slog.String("db_host", c.DBHost),
+		slog.Bool("db_password_set", c.DBPassword != ""),
 		slog.String("llm_provider", c.LLMProvider),
 		slog.String("llm_base_url", c.LLMBaseURL),
 		slog.String("llm_model", c.LLMModel),
@@ -127,6 +139,10 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		cfg.CompileTimeout = d
 	}
 
+	if err := loadDB(&cfg, get); err != nil {
+		return Config{}, err
+	}
+
 	cfg.LLMProvider = strings.ToLower(get("LLM_PROVIDER"))
 	cfg.LLMBaseURL = get("LLM_BASE_URL")
 	cfg.LLMModel = get("LLM_MODEL")
@@ -159,6 +175,50 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func loadDB(cfg *Config, get func(string) string) error {
+	cfg.DBConnection = strings.ToLower(get("DB_CONNECTION"))
+	if cfg.DBConnection == "" {
+		return nil
+	}
+	if cfg.DBConnection != "postgres" {
+		return fmt.Errorf("invalid DB_CONNECTION %q: must be empty or postgres", cfg.DBConnection)
+	}
+	required := []struct {
+		key string
+		dst *string
+	}{
+		{"DB_HOST", &cfg.DBHost}, {"DB_NAME", &cfg.DBName}, {"DB_USER", &cfg.DBUser}, {"DB_PASSWORD", &cfg.DBPassword},
+	}
+	for _, r := range required {
+		if *r.dst = get(r.key); *r.dst == "" {
+			return fmt.Errorf("%s is required when DB_CONNECTION=postgres", r.key)
+		}
+	}
+	cfg.DBPort = 5432
+	if v := get("DB_PORT"); v != "" {
+		p, err := strconv.Atoi(v)
+		if err != nil || p < 1 || p > 65535 {
+			return fmt.Errorf("invalid DB_PORT %q: must be an integer between 1 and 65535", v)
+		}
+		cfg.DBPort = p
+	}
+	cfg.DBSSLMode = "disable"
+	if v := get("DB_SSLMODE"); v != "" {
+		switch v {
+		case "disable", "allow", "prefer", "require", "verify-ca", "verify-full":
+			cfg.DBSSLMode = v
+		default:
+			return fmt.Errorf("invalid DB_SSLMODE %q", v)
+		}
+	}
+	return nil
+}
+
+// DBEnabled reports whether processed events are saved in PostgreSQL.
+func (c Config) DBEnabled() bool {
+	return c.DBConnection == "postgres"
 }
 
 // LLMEnabled reports whether optional Stage B LLM compilation is active.

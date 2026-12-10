@@ -6,6 +6,36 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
+  # Started only with COMPOSE_PROFILES=db in .env. No host port: only the other services reach it.
+  pgsql:
+    profiles: ["db"]
+    logging: *default-logging
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-night_watch_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+      POSTGRES_DB: ${DB_NAME:-night_watch_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-night_watch_user} -d ${DB_NAME:-night_watch_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Started only with the adminer profile: COMPOSE_PROFILES=db,adminer
+  adminer:
+    profiles: ["adminer"]
+    logging: *default-logging
+    image: adminer
+    restart: unless-stopped
+    ports:
+      - "${ADMINER_BIND:-127.0.0.1}:${ADMINER_PORT:-8083}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: pgsql
+
+  # No depends_on: the service must start and answer even if PostgreSQL does not.
   nightwatch:
     logging: *default-logging
     build:
@@ -29,3 +59,6 @@ services:
       timeout: 3s
       retries: 5
       start_period: 60s
+
+volumes:
+  pgdata:

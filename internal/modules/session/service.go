@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -19,11 +20,18 @@ type RulesetCompiler interface {
 	Compile(ctx context.Context, rs model.RulesetInput) (*model.CompiledRuleset, error)
 }
 
+// Recorder receives every processed event, in seq order per night. Record must not block.
+type Recorder interface {
+	Record(e model.ProcessedEvent)
+}
+
 var panicFallbackBody = []byte(`{"error":"INTERNAL_ERROR"}`)
 
 // Session manages strict seq ordering, gap timers, duplicate memoization, and ledger state for one night.
 type Session struct {
 	id             string
+	nightID        string
+	recorder       Recorder
 	clock          clock.Clock
 	compiler       RulesetCompiler
 	compileTimeout time.Duration
@@ -44,47 +52,44 @@ type Session struct {
 	gapDeadline time.Time
 }
 
-func newSessionWithStart(
-	startEv *model.Event,
-	clk clock.Clock,
-	comp RulesetCompiler,
-	compileTimeout time.Duration,
-	bankSvc *bank.Service,
-	logger *slog.Logger,
-) (*Session, *entry) {
+func (svc *Service) newSession(startEv *model.Event, nightID string) *Session {
 	cfg := startEv.Config
 	accts := make(map[string]bool, len(cfg.Accounts))
 	for _, a := range cfg.Accounts {
 		accts[a.AccountID] = true
 	}
 
-	now := clk.Now()
-	s := &Session{
+	return &Session{
 		id:             startEv.SessionID,
-		clock:          clk,
-		compiler:       comp,
-		compileTimeout: compileTimeout,
-		bankSvc:        bankSvc,
-		logger:         logger,
+		nightID:        nightID,
+		recorder:       svc.recorder,
+		clock:          svc.clock,
+		compiler:       svc.compiler,
+		compileTimeout: svc.compileTimeout,
+		bankSvc:        svc.bankSvc,
+		logger:         svc.logger,
 		knownAccounts:  accts,
 		gapTimeout:     time.Duration(cfg.GapTimeoutMS) * time.Millisecond,
-		lastTouch:      now,
+		lastTouch:      svc.clock.Now(),
 		nextSeq:        1,
 		entries:        make(map[int64]*entry),
 		ledger:         bank.NewLedger(cfg),
 	}
+}
 
+func (svc *Service) newSessionWithStart(startEv *model.Event) (*Session, *entry) {
+	s := svc.newSession(startEv, rand.Text())
 	first := &entry{
 		seq:       1,
 		canonical: startEv.CanonicalJSON,
 		ev:        startEv,
-		arrivedAt: now,
+		arrivedAt: s.lastTouch,
 		compiling: true,
 		done:      make(chan struct{}),
 	}
 	s.entries[1] = first
 
-	go s.compileAsync(first, cfg.Rules)
+	go s.compileAsync(first, startEv.Config.Rules)
 	return s, first
 }
 
@@ -214,6 +219,12 @@ func (s *Session) advance() {
 			ent.respStatus = status
 			ent.respBody = body
 			ent.processed = true
+			if s.recorder != nil {
+				s.recorder.Record(model.ProcessedEvent{
+					NightID: s.nightID, SessionID: s.id, Seq: ent.seq, Type: ent.ev.Type, Payload: ent.canonical,
+					Status: status, Response: body, Rules: ent.compiledRuleset,
+				})
+			}
 			ent.ev = nil
 			ent.compiledRuleset = nil
 			close(ent.done)
@@ -313,6 +324,12 @@ type Service struct {
 	idleTTL        time.Duration
 	bankSvc        *bank.Service
 	logger         *slog.Logger
+	recorder       Recorder
+}
+
+// SetRecorder makes every later night report its processed events to r. Call it before serving.
+func (s *Service) SetRecorder(r Recorder) {
+	s.recorder = r
 }
 
 func NewService(
@@ -376,7 +393,7 @@ func (s *Service) EvictIdle() int {
 func (s *Service) Process(ev *model.Event) (int, []byte) {
 	if ev.Type == model.TypeSessionStart {
 		sess, firstEnt, existed := s.repo.GetOrCreate(ev.SessionID, func() (*Session, *entry) {
-			return newSessionWithStart(ev, s.clock, s.compiler, s.compileTimeout, s.bankSvc, s.logger)
+			return s.newSessionWithStart(ev)
 		})
 		if !existed {
 			<-firstEnt.done

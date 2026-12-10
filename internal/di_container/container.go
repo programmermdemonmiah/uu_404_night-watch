@@ -1,12 +1,15 @@
 package dicontainer
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"nightwatch/internal/config"
+	"nightwatch/internal/database"
+	"nightwatch/internal/modules/archive"
 	"nightwatch/internal/modules/bank"
 	"nightwatch/internal/modules/compiler"
 	"nightwatch/internal/modules/decision"
@@ -34,6 +37,7 @@ type Container struct {
 	SessionRepo     *session.Repository
 	SessionService  *session.Service
 	DecisionService *decision.Service
+	ArchiveService  *archive.Service // nil when no database is configured
 	HealthHandler   *health.Handler
 	DecisionHandler *decision.Handler
 	Router          *gin.Engine
@@ -75,6 +79,17 @@ func New(cfg config.Config, logger *slog.Logger, clk clock.Clock) *Container {
 		logger,
 	)
 
+	var archiveSvc *archive.Service
+	if cfg.DBEnabled() {
+		pool, err := database.Open(cfg)
+		if err != nil {
+			logger.Error("database is off, nights stay in memory only", "error", err)
+		} else {
+			archiveSvc = archive.NewService(archive.NewRepository(pool), logger)
+			sessSvc.SetRecorder(archiveSvc)
+		}
+	}
+
 	decSvc := decision.NewService(sessSvc)
 	healthH := health.NewHandler()
 	decH := decision.NewHandler(decSvc)
@@ -92,8 +107,31 @@ func New(cfg config.Config, logger *slog.Logger, clk clock.Clock) *Container {
 		SessionRepo:     sessRepo,
 		SessionService:  sessSvc,
 		DecisionService: decSvc,
+		ArchiveService:  archiveSvc,
 		HealthHandler:   healthH,
 		DecisionHandler: decH,
 		Router:          router,
 	}
+}
+
+// StartArchive restores the saved nights and starts saving new events. It waits for PostgreSQL only
+// until ctx ends; without it the service still runs, from memory.
+func (c *Container) StartArchive(ctx context.Context) {
+	if c.ArchiveService == nil {
+		return
+	}
+	nights, err := c.ArchiveService.Load(ctx, c.Clock.Now().Add(-c.Config.SessionIdleTTL))
+	if err != nil {
+		c.Logger.Error("saved nights were not restored", "error", err)
+	}
+	restored := 0
+	for _, night := range nights {
+		if err := c.SessionService.Restore(night, decision.ParseAndValidate); err != nil {
+			c.Logger.Error("night not restored", "session_id", night[0].SessionID, "error", err)
+			continue
+		}
+		restored++
+	}
+	c.Logger.Info("archive ready", "restored_nights", restored)
+	c.ArchiveService.Start()
 }
